@@ -5,8 +5,21 @@ import (
 	"encoding/base64"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/rubicahq/pikko/services/api/internal/config"
 )
+
+func TestDOKUCredentialAADSeparatesModesAndPreservesSandbox(t *testing.T) {
+	storeID := uuid.New()
+	sandbox := credentialAAD(storeID, DOKUSandbox, "checkout")
+	production := credentialAAD(storeID, DOKUProduction, "checkout")
+	if sandbox != storeID.String()+":checkout" {
+		t.Fatal("sandbox AAD must remain compatible with existing ciphertext")
+	}
+	if sandbox == production || production == credentialAAD(storeID, DOKUProduction, "mcp") {
+		t.Fatal("credential AAD must separate environment and credential type")
+	}
+}
 
 func TestDOKUCredentialEncryptionRoundTrip(t *testing.T) {
 	key := bytes.Repeat([]byte{0x2a}, 32)

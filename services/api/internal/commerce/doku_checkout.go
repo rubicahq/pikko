@@ -69,7 +69,11 @@ func (s *Service) CreateDOKUCheckout(ctx context.Context, order *Order, payment 
 	}
 	ts := time.Now().UTC().Format(time.RFC3339)
 	target := dokuCheckoutTarget
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.Cfg.DOKUCheckoutBaseURL, "/")+target, bytes.NewReader(body))
+	baseURL := s.Cfg.DOKUCheckoutBaseURL
+	if credentials.Environment == DOKUProduction {
+		baseURL = "https://api.doku.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +110,9 @@ func (s *Service) CreateDOKUCheckout(ctx context.Context, order *Order, payment 
 		invoice = decoded.Response.Order.InvoiceNumber
 	}
 	_, err = s.DB.Exec(ctx, `
-		INSERT INTO payment_attempts (store_id, order_id, payment_id, provider, provider_invoice_number, amount_idr, status, request_id, checkout_url)
-		VALUES ($1,$2,$3,'doku',$4,$5,'pending',$6,$7)
-	`, order.StoreID, order.ID, payment.ID, invoice, payment.AmountIDR, requestID, decoded.Response.Payment.URL)
+		INSERT INTO payment_attempts (store_id, order_id, payment_id, provider, provider_invoice_number, amount_idr, status, request_id, checkout_url, environment)
+		VALUES ($1,$2,$3,'doku',$4,$5,'pending',$6,$7,$8)
+	`, order.StoreID, order.ID, payment.ID, invoice, payment.AmountIDR, requestID, decoded.Response.Payment.URL, credentials.Environment)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +169,7 @@ func (s *Service) HandleDOKUWebhook(ctx context.Context, headers http.Header, bo
 	var attemptID, storeID, orderID uuid.UUID
 	var paymentID *uuid.UUID
 	var expectedAmount int64
-	err = tx.QueryRow(ctx, `SELECT id, store_id, order_id, payment_id, amount_idr FROM payment_attempts WHERE provider='doku' AND provider_invoice_number=$1 FOR UPDATE`, event.Order.InvoiceNumber).Scan(&attemptID, &storeID, &orderID, &paymentID, &expectedAmount)
+	err = tx.QueryRow(ctx, `SELECT id, store_id, order_id, payment_id, amount_idr FROM payment_attempts WHERE provider='doku' AND provider_invoice_number=$1 AND environment=$2 FOR UPDATE`, event.Order.InvoiceNumber, credentials.Environment).Scan(&attemptID, &storeID, &orderID, &paymentID, &expectedAmount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

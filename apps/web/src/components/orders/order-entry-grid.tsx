@@ -558,7 +558,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           <p className="mt-1.5 text-caption text-foreground-muted">
             {paymentOption === "doku_checkout"
               ? dokuEnabled
-                ? "Creates a DOKU Sandbox payment link. The order stays unpaid until DOKU confirms payment."
+                ? "Creates a DOKU payment link in the active Test or Live mode. The order stays unpaid until DOKU confirms payment."
                 : "Enable DOKU Checkout in Settings → Commerce first."
               : "Paid by admin marks the order paid so it shows in Fulfillment immediately."}
           </p>
