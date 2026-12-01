@@ -91,6 +91,7 @@ function emptyLine(): Line {
 export function OrderEntryGrid({ storeId }: { storeId: string }) {
   const router = useRouter();
   const [customer, setCustomer] = useState<OrderCustomer | null>(null);
+  const [checkoutEmail, setCheckoutEmail] = useState("");
   const [fulfillment, setFulfillment] = useState("pickup");
   const [paymentOption, setPaymentOption] = useState<"paid_by_admin" | "bank_transfer" | "doku_checkout">(
     "paid_by_admin",
@@ -145,7 +146,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
     return {
       customer_id: customer?.id || "",
       customer_name: customer?.name || "",
-      customer_email: customer?.email || "",
+      customer_email: customer?.email || checkoutEmail,
       customer_phone: customer?.phone || "",
       fulfillment_method: fulfillment,
       payment_option: paymentOption,
@@ -162,7 +163,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           unit_price_idr: l.unit_price_idr,
         })),
     };
-  }, [customer, fulfillment, paymentOption, notes, campaignId, batchId, lines]);
+  }, [customer, checkoutEmail, fulfillment, paymentOption, notes, campaignId, batchId, lines]);
 
   function onCampaignChange(next: string) {
     setCampaignId(next);
@@ -424,8 +425,9 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           variant_id: l.variant_id,
           quantity: l.quantity,
         }));
-      if (paymentOption === "doku_checkout" && (!customer.email || customer.email.endsWith("@customers.local"))) {
-        setError("DOKU Checkout requires a customer email address.");
+      const email = (customer.email || checkoutEmail).trim();
+      if (paymentOption === "doku_checkout" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setError("Enter a valid customer email for DOKU Checkout.");
         return;
       }
       submitKey.current ||= crypto.randomUUID();
@@ -435,7 +437,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           items,
           customer_id: customer.id,
           customer_name: customer.name,
-          customer_email: customer.email || undefined,
+          customer_email: email || undefined,
           customer_phone: customer.phone || undefined,
           fulfillment_method: fulfillment,
           payment_option: paymentOption,
@@ -498,7 +500,33 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <OrderCustomerPicker storeId={storeId} customer={customer} onSelect={setCustomer} />
+        <OrderCustomerPicker
+          storeId={storeId}
+          customer={customer}
+          onSelect={(selected) => {
+            setCustomer(selected);
+            setCheckoutEmail("");
+            submitKey.current = null;
+          }}
+        />
+        {paymentOption === "doku_checkout" && customer && !customer.email ? (
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Label htmlFor="doku-customer-email">Customer email for DOKU Checkout</Label>
+            <Input
+              id="doku-customer-email"
+              type="email"
+              autoComplete="email"
+              className="mt-1.5"
+              value={checkoutEmail}
+              onChange={(e) => {
+                setCheckoutEmail(e.target.value);
+                submitKey.current = null;
+              }}
+              placeholder="customer@example.com"
+              required
+            />
+          </div>
+        ) : null}
         <div>
           <Label htmlFor="fulfill">Fulfillment</Label>
           <select
