@@ -233,7 +233,13 @@ func (h *CommerceHandlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pay, _ := h.Commerce.GetLatestPayment(r.Context(), StoreID(r), orderID)
-	writeJSON(w, http.StatusOK, map[string]any{"order": o, "payment": pay})
+	var checkoutURL string
+	if pay != nil && pay.MethodType == commerce.MethodTypeDOKUCheckout {
+		if attempt, err := h.Commerce.GetLatestPaymentAttempt(r.Context(), StoreID(r), orderID); err == nil && attempt.CheckoutURL != nil {
+			checkoutURL = *attempt.CheckoutURL
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"order": o, "payment": pay, "checkout_url": checkoutURL})
 }
 
 func (h *CommerceHandlers) PatchOrder(w http.ResponseWriter, r *http.Request) {

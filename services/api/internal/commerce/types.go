@@ -66,6 +66,7 @@ const (
 
 	PaymentOptionBankTransfer = "bank_transfer"
 	PaymentOptionPaidByAdmin  = "paid_by_admin"
+	PaymentOptionDOKUCheckout = "doku_checkout"
 )
 
 type PaymentMethod struct {

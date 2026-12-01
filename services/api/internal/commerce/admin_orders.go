@@ -27,7 +27,7 @@ type AdminCreateOrderInput struct {
 	CustomerNotes     *string          `json:"customer_notes,omitempty"`
 	InternalNotes     *string          `json:"internal_notes,omitempty"`
 	PaymentMethodID   *uuid.UUID       `json:"payment_method_id,omitempty"`
-	// PaymentOption: "bank_transfer" (default) or "paid_by_admin".
+	// PaymentOption: "bank_transfer" (default), "paid_by_admin", or "doku_checkout".
 	// paid_by_admin marks the order paid immediately so it appears in Fulfilment.
 	PaymentOption   string     `json:"payment_option,omitempty"`
 	CampaignID      *uuid.UUID `json:"campaign_id,omitempty"`
@@ -140,6 +140,7 @@ type AdminCreateResult struct {
 	Payment       *Payment `json:"payment,omitempty"`
 	TrackingToken string   `json:"tracking_token,omitempty"`
 	TrackingURL   string   `json:"tracking_url,omitempty"`
+	CheckoutURL   string   `json:"checkout_url,omitempty"`
 }
 
 type OrderLineValidateError struct {
@@ -149,10 +150,10 @@ type OrderLineValidateError struct {
 }
 
 type BulkValidateResult struct {
-	Valid  bool                    `json:"valid"`
-	Errors []OrderLineValidateError `json:"errors"`
-	Lines  []PricedLine            `json:"lines,omitempty"`
-	TotalIDR int64                 `json:"total_idr,omitempty"`
+	Valid    bool                     `json:"valid"`
+	Errors   []OrderLineValidateError `json:"errors"`
+	Lines    []PricedLine             `json:"lines,omitempty"`
+	TotalIDR int64                    `json:"total_idr,omitempty"`
 }
 
 type CatalogSuggestItem struct {
@@ -288,7 +289,19 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 			return nil, err
 		}
 		pay, _ := s.GetLatestPayment(ctx, storeID, existingID)
-		return &AdminCreateResult{Order: o, Payment: pay}, nil
+		result := &AdminCreateResult{Order: o, Payment: pay}
+		if pay != nil && pay.MethodType == MethodTypeDOKUCheckout {
+			if attempt, aerr := s.GetLatestPaymentAttempt(ctx, storeID, existingID); aerr == nil && attempt.CheckoutURL != nil {
+				result.CheckoutURL = *attempt.CheckoutURL
+			} else {
+				checkout, cerr := s.CreateDOKUCheckout(ctx, o, pay)
+				if cerr != nil {
+					return nil, cerr
+				}
+				result.CheckoutURL = checkout.PaymentURL
+			}
+		}
+		return result, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -411,27 +424,33 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 	if paymentOption == "" {
 		paymentOption = PaymentOptionBankTransfer
 	}
-	if paymentOption != PaymentOptionBankTransfer && paymentOption != PaymentOptionPaidByAdmin {
+	if paymentOption != PaymentOptionBankTransfer && paymentOption != PaymentOptionPaidByAdmin && paymentOption != PaymentOptionDOKUCheckout {
 		return nil, ErrInvalidInput
 	}
 	paidByAdmin := paymentOption == PaymentOptionPaidByAdmin
+	if paymentOption == PaymentOptionDOKUCheckout && strings.HasSuffix(strings.ToLower(emailAddr), "@customers.local") {
+		return nil, fmt.Errorf("%w: DOKU Checkout requires a customer email", ErrInvalidInput)
+	}
 
 	var pm *PaymentMethod
 	if !paidByAdmin {
 		if in.PaymentMethodID != nil {
 			pm, err = s.getPaymentMethod(ctx, storeID, *in.PaymentMethodID)
-			if err != nil || !pm.IsEnabled {
+			if err != nil || !pm.IsEnabled || pm.MethodType != paymentOption {
 				return nil, ErrInvalidInput
 			}
 		} else {
-			// Prefer first enabled method so bank-transfer evidence path stays available.
+			// Choose only a method matching the requested payment option.
 			methods, _ := s.ListPaymentMethods(ctx, storeID)
 			for i := range methods {
-				if methods[i].IsEnabled {
+				if methods[i].IsEnabled && methods[i].MethodType == paymentOption {
 					pm = &methods[i]
 					break
 				}
 			}
+		}
+		if paymentOption == PaymentOptionDOKUCheckout && pm == nil {
+			return nil, ErrDOKUUnavailable
 		}
 	}
 
@@ -490,6 +509,9 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 	var deadline *time.Time
 	if pm != nil && !paidByAdmin {
 		d := now.Add(time.Duration(pm.PaymentDeadlineHours) * time.Hour)
+		if pm.MethodType == MethodTypeDOKUCheckout {
+			d = now.Add(60 * time.Minute)
+		}
 		deadline = &d
 	}
 
@@ -673,7 +695,7 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 				bank_name_snapshot, account_holder_snapshot, account_number_snapshot, instructions_snapshot
 			) VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8,$9)
 			RETURNING id
-		`, storeID, orderID, pm.ID, MethodTypeBankTransfer, total, pm.BankName, pm.AccountHolder, pm.AccountNumber, pm.Instructions,
+		`, storeID, orderID, pm.ID, pm.MethodType, total, pm.BankName, pm.AccountHolder, pm.AccountNumber, pm.Instructions,
 		).Scan(&pid)
 		if err != nil {
 			return nil, err
@@ -738,9 +760,17 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 		s.enqueueOrderEmails(ctx, st, order, pay, rawToken)
 	}
 
-	return &AdminCreateResult{
+	result := &AdminCreateResult{
 		Order: order, Payment: pay, TrackingToken: rawToken, TrackingURL: order.TrackingURL,
-	}, nil
+	}
+	if pay != nil && pay.MethodType == MethodTypeDOKUCheckout {
+		checkout, err := s.CreateDOKUCheckout(ctx, order, pay)
+		if err != nil {
+			return nil, err
+		}
+		result.CheckoutURL = checkout.PaymentURL
+	}
+	return result, nil
 }
 
 // --- Drafts (spreadsheet autosave) ---
