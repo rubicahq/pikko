@@ -463,16 +463,21 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 	var customerID uuid.UUID
 	if linkedCustomerID != nil {
 		customerID = *linkedCustomerID
+		var customerEmail *string
+		if paymentOption == PaymentOptionDOKUCheckout {
+			customerEmail = &emailAddr
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE customers SET
 				name=$3,
 				phone=COALESCE($4, phone),
+				email=COALESCE(email, $5),
 				first_order_at=COALESCE(first_order_at, now()),
 				last_order_at=now(),
 				total_orders=total_orders+1,
 				updated_at=now()
 			WHERE id=$1 AND store_id=$2
-		`, customerID, storeID, name, in.CustomerPhone)
+		`, customerID, storeID, name, in.CustomerPhone, customerEmail)
 		if err != nil {
 			return nil, err
 		}
