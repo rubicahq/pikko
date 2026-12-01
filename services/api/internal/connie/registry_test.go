@@ -7,11 +7,11 @@ import (
 	"github.com/rubicahq/pikko/services/api/internal/rbac"
 )
 
-func TestTop31ToolsRegistered(t *testing.T) {
+func TestTop32ToolsRegistered(t *testing.T) {
 	s := &Service{}
 	tools := s.buildTools()
-	if len(tools) != 31 {
-		t.Fatalf("want 31 primary tools, got %d", len(tools))
+	if len(tools) != 32 {
+		t.Fatalf("want 32 primary tools, got %d", len(tools))
 	}
 	seen := map[string]struct{}{}
 	for _, tool := range tools {
@@ -43,7 +43,7 @@ func TestTop31ToolsRegistered(t *testing.T) {
 		seen[tool.Name] = struct{}{}
 	}
 	required := []string{
-		"get_store", "list_orders", "get_order", "list_products", "list_catalogs",
+		"get_store", "list_orders", "get_order", "create_doku_checkout_order", "list_products", "list_catalogs",
 		"list_customers", "create_customer", "list_campaigns", "get_subscription",
 		"get_storefront_status", "get_packing_queue", "get_finance_workspace",
 	}
@@ -57,8 +57,8 @@ func TestTop31ToolsRegistered(t *testing.T) {
 func TestListToolsFiltersByRole(t *testing.T) {
 	s := &Service{}
 	owner := s.ListTools(rbac.RoleOwner)
-	if len(owner) != 31 {
-		t.Fatalf("owner should see all 31, got %d", len(owner))
+	if len(owner) != 32 {
+		t.Fatalf("owner should see all 32, got %d", len(owner))
 	}
 	packing := s.ListTools(rbac.RolePacking)
 	names := map[string]bool{}
@@ -70,6 +70,9 @@ func TestListToolsFiltersByRole(t *testing.T) {
 	}
 	if names["create_customer"] {
 		t.Fatal("packing must not create customers")
+	}
+	if names["create_doku_checkout_order"] {
+		t.Fatal("packing must not create orders")
 	}
 	if names["get_subscription"] {
 		t.Fatal("packing must not read subscription settings")

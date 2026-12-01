@@ -82,6 +82,20 @@ func (s *Service) buildTools() []ToolMeta {
 				"properties":           map[string]any{"order_id": propString("Order UUID")},
 				"additionalProperties": false,
 			}), rbac.PermOrdersRead, s.getOrder),
+		s.tool("create_doku_checkout_order", "Create an order in this store using its enabled DOKU Checkout method. Calls the DOKU Sandbox Checkout API and returns the payment URL. Reuse idempotency_key for retries.",
+			schema(map[string]any{
+				"type": "object", "required": []string{"items", "customer_name", "customer_email", "fulfillment_method", "idempotency_key"},
+				"properties": map[string]any{
+					"items":              map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "object", "required": []string{"product_id", "quantity"}, "properties": map[string]any{"product_id": propString("Product UUID"), "variant_id": propString("Optional variant UUID"), "batch_id": propString("Optional preorder batch UUID"), "quantity": propInt("Quantity")}, "additionalProperties": false}},
+					"customer_name":      propString("Customer name"),
+					"customer_email":     propString("Customer email"),
+					"customer_phone":     propString("Optional Indonesian phone"),
+					"fulfillment_method": map[string]any{"type": "string", "enum": []string{"pickup", "shipping", "free_shipping"}},
+					"shipping_address":   map[string]any{"type": "object", "description": "Required for shipping; recipient_name, line1, city, and optional phone/province/postal_code/country"},
+					"customer_notes":     propString("Optional customer notes"),
+					"idempotency_key":    propString("Stable unique key for this order; reuse on retry"),
+				}, "additionalProperties": false,
+			}), rbac.PermOrdersWrite, s.createDOKUCheckoutOrder),
 		s.tool("list_order_payments", "List payments recorded against an order.",
 			schema(map[string]any{
 				"type":                 "object",
@@ -311,6 +325,43 @@ func (s *Service) getStore(ctx context.Context, cc CallContext, _ json.RawMessag
 		return nil, err
 	}
 	return map[string]any{"store": st}, nil
+}
+
+func (s *Service) createDOKUCheckoutOrder(ctx context.Context, cc CallContext, args json.RawMessage) (any, error) {
+	in, err := decodeArgs[commerce.CheckoutSubmitInput](args)
+	if err != nil {
+		return nil, err
+	}
+	if len(in.Items) == 0 || strings.TrimSpace(in.IdempotencyKey) == "" {
+		return nil, ErrInvalidArgs
+	}
+	st, err := s.Stores.GetAuthorized(ctx, cc.UserID, cc.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	methods, err := s.Commerce.ListEnabledPaymentMethods(ctx, cc.StoreID)
+	if err != nil {
+		return nil, err
+	}
+	for _, method := range methods {
+		if method.MethodType == commerce.MethodTypeDOKUCheckout {
+			in.PaymentMethodID = method.ID
+			break
+		}
+	}
+	if in.PaymentMethodID == uuid.Nil {
+		return nil, commerce.ErrDOKUUnavailable
+	}
+	// Scope caller supplied keys to the store and this tool.
+	in.IdempotencyKey = "connie:doku:" + cc.StoreID.String() + ":" + strings.TrimSpace(in.IdempotencyKey)
+	result, err := s.Commerce.SubmitCheckout(ctx, st.Slug, in)
+	if err != nil {
+		return nil, err
+	}
+	if result.CheckoutURL == "" {
+		return nil, commerce.ErrDOKUUnavailable
+	}
+	return map[string]any{"order_id": result.Order.ID, "order_number": result.Order.OrderNumber, "checkout_url": result.CheckoutURL, "payment_status": result.Order.PaymentStatus}, nil
 }
 
 func (s *Service) getSetupChecklist(ctx context.Context, cc CallContext, _ json.RawMessage) (any, error) {
