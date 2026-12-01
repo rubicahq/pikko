@@ -60,8 +60,8 @@ type Config struct {
 	AIBaseURL string
 	AIModel   string
 
-	// DOKU MCP is a read-only sandbox inquiry used by Ask Connie. Checkout
-	// credentials remain separate and must never be reused here.
+	// These endpoint overrides apply to Sandbox only. Production uses DOKU's
+	// fixed live host; Checkout and MCP credentials remain separate per store.
 	DOKUMCPEndpoint             string
 	DOKUMCPTimeout              time.Duration
 	DOKUCheckoutBaseURL         string

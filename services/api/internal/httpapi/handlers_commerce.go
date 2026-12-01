@@ -48,7 +48,27 @@ type CommerceHandlers struct {
 }
 
 func (h *CommerceHandlers) GetDOKUCredentials(w http.ResponseWriter, r *http.Request) {
-	status, err := h.Commerce.GetDOKUCredentialStatus(r.Context(), StoreID(r))
+	environment := r.URL.Query().Get("environment")
+	if environment == "" {
+		environment = commerce.DOKUSandbox
+	}
+	status, err := h.Commerce.GetDOKUCredentialStatusForEnvironment(r.Context(), StoreID(r), environment)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"doku": status})
+}
+
+func (h *CommerceHandlers) SetDOKUEnvironment(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Environment string `json:"environment"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid_input", "Invalid JSON.")
+		return
+	}
+	status, err := h.Commerce.SetDOKUActiveEnvironment(r.Context(), StoreID(r), in.Environment)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

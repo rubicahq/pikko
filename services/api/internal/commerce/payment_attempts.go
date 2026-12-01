@@ -37,14 +37,14 @@ func (s *Service) GetOrderByIdentifier(ctx context.Context, storeID uuid.UUID, i
 func (s *Service) GetLatestPaymentAttempt(ctx context.Context, storeID, orderID uuid.UUID) (*PaymentAttempt, error) {
 	var a PaymentAttempt
 	err := s.DB.QueryRow(ctx, `
-		SELECT id, store_id, order_id, payment_id, provider,
+		SELECT id, store_id, order_id, payment_id, provider, environment,
 		       provider_invoice_number, amount_idr, status, created_at, updated_at,
 		       request_id, checkout_url
 		FROM payment_attempts
 		WHERE store_id=$1 AND order_id=$2
 		ORDER BY created_at DESC LIMIT 1
 	`, storeID, orderID).Scan(
-		&a.ID, &a.StoreID, &a.OrderID, &a.PaymentID, &a.Provider,
+		&a.ID, &a.StoreID, &a.OrderID, &a.PaymentID, &a.Provider, &a.Environment,
 		&a.ProviderInvoiceNumber, &a.AmountIDR, &a.Status, &a.CreatedAt, &a.UpdatedAt,
 		&a.RequestID, &a.CheckoutURL,
 	)

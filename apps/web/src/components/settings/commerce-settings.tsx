@@ -31,8 +31,11 @@ type DokuStatus = {
   mcp_client_id: string;
   checkout_configured: boolean;
   mcp_configured: boolean;
-  environment: "sandbox";
+  environment: "sandbox" | "production";
+  active_environment: "sandbox" | "production";
 };
+
+type DokuEnvironment = "sandbox" | "production";
 
 export function CommerceSettings({ storeId }: { storeId: string }) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
@@ -47,6 +50,9 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
   const [number, setNumber] = useState("");
   const [instructions, setInstructions] = useState("");
   const [doku, setDoku] = useState<DokuStatus | null>(null);
+  const [dokuStatuses, setDokuStatuses] = useState<Partial<Record<DokuEnvironment, DokuStatus>>>({});
+  const [credentialEnvironment, setCredentialEnvironment] = useState<DokuEnvironment>("sandbox");
+  const [activeEnvironment, setActiveEnvironment] = useState<DokuEnvironment>("sandbox");
   const [dokuCheckoutClientId, setDokuCheckoutClientId] = useState("");
   const [dokuCheckoutSecret, setDokuCheckoutSecret] = useState("");
   const [dokuMcpClientId, setDokuMcpClientId] = useState("");
@@ -55,33 +61,40 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   async function reload() {
-    const [pm, ful, dokuRes] = await Promise.all([
+    const [pm, ful, sandboxRes, productionRes] = await Promise.all([
       apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
       apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
-      apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials`),
+      apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
+      apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
     ]);
     setMethods(pm.payment_methods || []);
     setFulfillment(ful.fulfillment);
-    setDoku(dokuRes.doku);
-    setDokuCheckoutClientId(dokuRes.doku.checkout_client_id || "");
-    setDokuMcpClientId(dokuRes.doku.mcp_client_id || "");
+    const statuses = { sandbox: sandboxRes.doku, production: productionRes.doku };
+    setDokuStatuses(statuses);
+    setActiveEnvironment(sandboxRes.doku.active_environment);
+    setDoku(statuses[credentialEnvironment]);
+    setDokuCheckoutClientId(statuses[credentialEnvironment].checkout_client_id || "");
+    setDokuMcpClientId(statuses[credentialEnvironment].mcp_client_id || "");
   }
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [pm, ful, dokuRes] = await Promise.all([
+        const [pm, ful, sandboxRes, productionRes] = await Promise.all([
           apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
           apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
-          apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials`),
+          apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
+          apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
         ]);
         if (cancelled) return;
         setMethods(pm.payment_methods || []);
         setFulfillment(ful.fulfillment);
-        setDoku(dokuRes.doku);
-        setDokuCheckoutClientId(dokuRes.doku.checkout_client_id || "");
-        setDokuMcpClientId(dokuRes.doku.mcp_client_id || "");
+        setDokuStatuses({ sandbox: sandboxRes.doku, production: productionRes.doku });
+        setActiveEnvironment(sandboxRes.doku.active_environment);
+        setDoku(sandboxRes.doku);
+        setDokuCheckoutClientId(sandboxRes.doku.checkout_client_id || "");
+        setDokuMcpClientId(sandboxRes.doku.mcp_client_id || "");
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load.");
       }
@@ -90,6 +103,29 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
       cancelled = true;
     };
   }, [storeId]);
+
+  function selectCredentialEnvironment(environment: DokuEnvironment) {
+    setCredentialEnvironment(environment);
+    const status = dokuStatuses[environment] || null;
+    setDoku(status);
+    setDokuCheckoutClientId(status?.checkout_client_id || "");
+    setDokuMcpClientId(status?.mcp_client_id || "");
+    setDokuCheckoutSecret("");
+    setDokuMcpApiKey("");
+  }
+
+  async function switchDokuEnvironment(environment: DokuEnvironment) {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/stores/${storeId}/doku-environment`, {
+        method: "PATCH", body: { environment },
+      });
+      setMessage(`DOKU Checkout switched to ${environment === "production" ? "Live" : "Test"} mode.`);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to switch DOKU mode.");
+    }
+  }
 
   async function addMethod(e: React.FormEvent) {
     e.preventDefault();
@@ -122,7 +158,7 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         method: "POST",
         body: { method_type: "doku_checkout" },
       });
-      setMessage("DOKU Checkout enabled for this sandbox store.");
+      setMessage("DOKU Checkout enabled for this store.");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to enable DOKU Checkout.");
@@ -136,6 +172,7 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
       const res = await apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials`, {
         method: "PUT",
         body: {
+          environment: credentialEnvironment,
           checkout_client_id: dokuCheckoutClientId,
           checkout_secret: dokuCheckoutSecret,
           mcp_client_id: dokuMcpClientId,
@@ -143,9 +180,10 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         },
       });
       setDoku(res.doku);
+      setDokuStatuses((previous) => ({ ...previous, [credentialEnvironment]: res.doku }));
       setDokuCheckoutSecret("");
       setDokuMcpApiKey("");
-      setMessage("Credential DOKU Sandbox tersimpan untuk toko ini.");
+      setMessage(`Credential DOKU ${credentialEnvironment === "production" ? "Live" : "Test"} tersimpan untuk toko ini.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save DOKU credentials.");
     }
@@ -179,24 +217,35 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
 
       <section className="space-y-4">
         <div>
-          <h3 className="text-base font-medium">DOKU Sandbox credentials</h3>
+          <h3 className="text-base font-medium">DOKU Checkout mode</h3>
           <p className="mt-1 text-sm text-foreground-secondary">
-            Credential berlaku hanya untuk toko ini. Secret tersimpan terenkripsi dan tidak pernah ditampilkan kembali.
+            Active: {activeEnvironment === "production" ? "Live / Production" : "Test / Sandbox"}. Credential tiap mode terpisah dan secret tersimpan terenkripsi.
           </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant={activeEnvironment === "sandbox" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("sandbox")} disabled={activeEnvironment === "sandbox"}>Use Test mode</Button>
+          <Button type="button" variant={activeEnvironment === "production" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("production")} disabled={activeEnvironment === "production" || !dokuStatuses.production?.checkout_configured}>Use Live mode</Button>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="doku-credential-mode">Credentials to edit</Label>
+          <select id="doku-credential-mode" value={credentialEnvironment} onChange={(e) => selectCredentialEnvironment(e.target.value as DokuEnvironment)} className="flex h-11 w-full max-w-xs rounded-md border border-border bg-background px-3 text-sm">
+            <option value="sandbox">Test / Sandbox</option>
+            <option value="production">Live / Production</option>
+          </select>
         </div>
         <form onSubmit={saveDokuCredentials} className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2"><Label htmlFor="doku-checkout-client">Checkout Client ID</Label><Input id="doku-checkout-client" value={dokuCheckoutClientId} onChange={(e) => setDokuCheckoutClientId(e.target.value)} required /></div>
           <div className="space-y-2"><Label htmlFor="doku-checkout-secret">Checkout Secret Key</Label><Input id="doku-checkout-secret" type="password" autoComplete="new-password" value={dokuCheckoutSecret} onChange={(e) => setDokuCheckoutSecret(e.target.value)} placeholder={doku?.checkout_configured ? "Masukkan ulang untuk mengganti" : ""} required /></div>
-          <div className="space-y-2"><Label htmlFor="doku-mcp-client">MCP Client ID</Label><Input id="doku-mcp-client" value={dokuMcpClientId} onChange={(e) => setDokuMcpClientId(e.target.value)} required /></div>
-          <div className="space-y-2"><Label htmlFor="doku-mcp-key">MCP API Key</Label><Input id="doku-mcp-key" type="password" autoComplete="new-password" value={dokuMcpApiKey} onChange={(e) => setDokuMcpApiKey(e.target.value)} placeholder={doku?.mcp_configured ? "Masukkan ulang untuk mengganti" : ""} required /></div>
-          <Button type="submit" className="sm:col-span-2 sm:w-fit">Save DOKU credentials</Button>
+          <div className="space-y-2"><Label htmlFor="doku-mcp-client">MCP Client ID (optional)</Label><Input id="doku-mcp-client" value={dokuMcpClientId} onChange={(e) => setDokuMcpClientId(e.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor="doku-mcp-key">MCP API Key (optional)</Label><Input id="doku-mcp-key" type="password" autoComplete="new-password" value={dokuMcpApiKey} onChange={(e) => setDokuMcpApiKey(e.target.value)} placeholder={doku?.mcp_configured ? "Masukkan ulang untuk mengganti" : ""} /></div>
+          <Button type="submit" className="sm:col-span-2 sm:w-fit">Save {credentialEnvironment === "production" ? "Live" : "Test"} credentials</Button>
         </form>
       </section>
 
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-medium">Payment methods</h3>
-          {doku?.checkout_configured && !methods.some((m) => m.method_type === "doku_checkout") ? (
+          {dokuStatuses[activeEnvironment]?.checkout_configured && !methods.some((m) => m.method_type === "doku_checkout") ? (
             <Button type="button" variant="outline" onClick={() => void addDokuCheckout()}>
               Enable DOKU Checkout
             </Button>

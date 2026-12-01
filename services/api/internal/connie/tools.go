@@ -82,7 +82,7 @@ func (s *Service) buildTools() []ToolMeta {
 				"properties":           map[string]any{"order_id": propString("Order UUID")},
 				"additionalProperties": false,
 			}), rbac.PermOrdersRead, s.getOrder),
-		s.tool("create_doku_checkout_order", "Create an order in this store using its enabled DOKU Checkout method. Calls the DOKU Sandbox Checkout API and returns the payment URL. Reuse idempotency_key for retries.",
+		s.tool("create_doku_checkout_order", "Create an order in this store using its enabled DOKU Checkout method and active Test or Live mode. Returns the payment URL. Reuse idempotency_key for retries.",
 			schema(map[string]any{
 				"type": "object", "required": []string{"items", "customer_name", "customer_email", "fulfillment_method", "idempotency_key"},
 				"properties": map[string]any{
@@ -259,18 +259,26 @@ func (s *Service) checkDOKUPayment(ctx context.Context, cc CallContext, args jso
 		out.Explanation = "Payment attempt DOKU belum memiliki invoice yang dapat diperiksa."
 		return out, nil
 	}
-	credentials, credentialErr := s.Commerce.LoadDOKUCredentials(ctx, cc.StoreID)
+	credentials, credentialErr := s.Commerce.LoadDOKUCredentialsForEnvironment(ctx, cc.StoreID, attempt.Environment)
 	if credentialErr != nil {
-		out.Explanation = "Credential DOKU Sandbox belum dikonfigurasi untuk toko ini."
+		out.Explanation = "Credential DOKU untuk mode transaksi ini belum dikonfigurasi."
+		return out, nil
+	}
+	if credentials.MCPClientID == "" || credentials.MCPAPIKey == "" {
+		out.Explanation = "Credential DOKU MCP untuk mode transaksi ini belum dikonfigurasi."
 		return out, nil
 	}
 	if s.Cfg == nil {
-		out.Explanation = "Konfigurasi DOKU MCP Sandbox belum tersedia; status DOKU belum terverifikasi."
+		out.Explanation = "Konfigurasi DOKU MCP belum tersedia; status DOKU belum terverifikasi."
 		return out, nil
 	}
 	client := s.DOKU
 	if client == nil {
-		client = &DOKUMCPClient{Endpoint: s.Cfg.DOKUMCPEndpoint, ClientID: credentials.MCPClientID, APIKey: credentials.MCPAPIKey, Timeout: s.Cfg.DOKUMCPTimeout}
+		endpoint := s.Cfg.DOKUMCPEndpoint
+		if credentials.Environment == commerce.DOKUProduction {
+			endpoint = "https://api.doku.com/doku-mcp-server/mcp"
+		}
+		client = &DOKUMCPClient{Endpoint: endpoint, ClientID: credentials.MCPClientID, APIKey: credentials.MCPAPIKey, Timeout: s.Cfg.DOKUMCPTimeout}
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, s.Cfg.DOKUMCPTimeout)
 	defer cancel()

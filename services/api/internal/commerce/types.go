@@ -92,6 +92,7 @@ type PaymentAttempt struct {
 	OrderID               uuid.UUID  `json:"order_id"`
 	PaymentID             *uuid.UUID `json:"payment_id,omitempty"`
 	Provider              string     `json:"provider"`
+	Environment           string     `json:"environment"`
 	ProviderInvoiceNumber *string    `json:"provider_invoice_number,omitempty"`
 	AmountIDR             int64      `json:"amount_idr"`
 	Status                string     `json:"status"`
