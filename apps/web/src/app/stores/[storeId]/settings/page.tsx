@@ -42,7 +42,7 @@ export default async function StoreSettingsPage({
 
   return (
     <div>
-      <StoreSettingsForm store={store} storefront={storefront} />
+      <StoreSettingsForm key={store.id} store={store} storefront={storefront} />
     </div>
   );
 }

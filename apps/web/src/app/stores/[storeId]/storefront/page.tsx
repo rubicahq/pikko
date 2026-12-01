@@ -21,7 +21,7 @@ export default async function StorefrontPage({
 
   return (
     <Suspense fallback={null}>
-      <StorefrontEditor store={store} draft={draft} themes={themes} />
+      <StorefrontEditor key={store.id} store={store} draft={draft} themes={themes} />
     </Suspense>
   );
 }
