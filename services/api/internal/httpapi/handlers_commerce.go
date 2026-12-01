@@ -25,6 +25,16 @@ func (h *CommerceHandlers) DOKUWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Commerce.HandleDOKUWebhook(r.Context(), r.Header, body); err != nil {
+		if h.Commerce.Logger != nil {
+			reason := "invalid_notification"
+			if errors.Is(err, commerce.ErrForbidden) {
+				reason = "signature_or_amount_mismatch"
+			}
+			if errors.Is(err, commerce.ErrNotFound) {
+				reason = "invoice_not_found"
+			}
+			h.Commerce.Logger.Warn("doku webhook rejected", "reason", reason)
+		}
 		if errors.Is(err, commerce.ErrForbidden) {
 			writeError(w, r, http.StatusUnauthorized, "invalid_signature", "Invalid notification signature.")
 			return
@@ -37,6 +47,20 @@ func (h *CommerceHandlers) DOKUWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *CommerceHandlers) ReconcileDOKUPayment(w http.ResponseWriter, r *http.Request) {
+	orderID, err := uuid.Parse(r.PathValue("orderID"))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "not_found", "Not found.")
+		return
+	}
+	order, err := h.Commerce.ReconcileDOKUPayment(r.Context(), StoreID(r), orderID)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"order": order})
 }
 
 type CommerceHandlers struct {
@@ -57,7 +81,7 @@ func (h *CommerceHandlers) GetDOKUCredentials(w http.ResponseWriter, r *http.Req
 		h.mapErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"doku": status})
+	writeJSON(w, http.StatusOK, map[string]any{"doku": status, "notification_url": strings.TrimRight(h.Cfg.APIBaseURL, "/") + "/api/v1/webhooks/doku"})
 }
 
 func (h *CommerceHandlers) SetDOKUEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +133,8 @@ func (h *CommerceHandlers) mapErr(w http.ResponseWriter, r *http.Request, err er
 	switch {
 	case errors.Is(err, commerce.ErrNotFound), errors.Is(err, commerce.ErrStoreUnavailable):
 		writeError(w, r, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, commerce.ErrForbidden):
+		writeError(w, r, http.StatusForbidden, "forbidden", "DOKU response could not be verified.")
 	case errors.Is(err, commerce.ErrInvalidInput):
 		writeError(w, r, http.StatusBadRequest, "invalid_input", commerceInvalidInputMessage(err))
 	case errors.Is(err, commerce.ErrCheckoutDisabled):

@@ -4,6 +4,7 @@ import { getSession, serverFetch } from "@/lib/server-api";
 import { formatIDR } from "@/lib/api";
 import { urls } from "@/lib/urls";
 import { OrderActions } from "@/components/orders/order-actions";
+import { DokuStatusCheck } from "@/components/orders/doku-status-check";
 import { OrderRelationsEditor } from "@/components/orders/order-relations-editor";
 import { OrderItemsAndRevisions } from "@/components/orders/order-revisions-panel";
 import { Badge } from "@/components/ui/badge";
@@ -215,6 +216,7 @@ export default async function OrderDetailPage({
               ) : (
                 <p className="text-foreground-secondary">Payment link is not available yet.</p>
               )}
+              {o.payment_status !== "paid" ? <DokuStatusCheck storeId={storeId} orderId={o.id} /> : null}
             </div>
           ) : (
             <>
