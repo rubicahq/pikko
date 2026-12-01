@@ -13,6 +13,16 @@ func TestDOKUSignatureDeterministicAndBodySensitive(t *testing.T) {
 	}
 }
 
+func TestDOKUGETSignatureUsesNoDigest(t *testing.T) {
+	got := dokuGETSignature("client", "request", "2026-11-26T00:00:00Z", "/orders/v1/status/INV-1", "secret")
+	if got == "" || got == dokuGETSignature("client", "request", "2026-11-26T00:00:00Z", "/orders/v1/status/INV-2", "secret") {
+		t.Fatal("GET signature must bind the status endpoint")
+	}
+	if got == dokuSignature("client", "request", "2026-11-26T00:00:00Z", "/orders/v1/status/INV-1", "", "secret") {
+		t.Fatal("GET signature must omit Digest")
+	}
+}
+
 func TestDOKUAmount(t *testing.T) {
 	for _, tc := range []struct {
 		in   any

@@ -55,10 +55,14 @@ func (s *Service) CreateDOKUCheckout(ctx context.Context, order *Order, payment 
 	// order number. UUID makes it unique across stores sharing one DOKU account.
 	invoice := "DOKU-" + order.ID.String()
 	requestID := uuid.NewString()
+	callbackURL := order.TrackingURL
+	if callbackURL == "" {
+		callbackURL = strings.TrimRight(s.Cfg.StorefrontURL, "/")
+	}
 	payload := map[string]any{
 		"order": map[string]any{
 			"amount": payment.AmountIDR, "invoice_number": invoice,
-			"currency": "IDR", "callback_url": strings.TrimRight(s.Cfg.APIBaseURL, "/") + "/api/v1/webhooks/doku",
+			"currency": "IDR", "callback_url": callbackURL,
 		},
 		"payment":  map[string]any{"payment_due_date": 60},
 		"customer": map[string]any{"name": order.CustomerName, "email": order.CustomerEmail},
@@ -161,40 +165,15 @@ func (s *Service) HandleDOKUWebhook(ctx context.Context, headers http.Header, bo
 	if err != nil || event.Order.InvoiceNumber == "" {
 		return ErrInvalidInput
 	}
-	tx, err := s.DB.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	var attemptID, storeID, orderID uuid.UUID
-	var paymentID *uuid.UUID
-	var expectedAmount int64
-	err = tx.QueryRow(ctx, `SELECT id, store_id, order_id, payment_id, amount_idr FROM payment_attempts WHERE provider='doku' AND provider_invoice_number=$1 AND environment=$2 FOR UPDATE`, event.Order.InvoiceNumber, credentials.Environment).Scan(&attemptID, &storeID, &orderID, &paymentID, &expectedAmount)
+	var attemptID uuid.UUID
+	err = s.DB.QueryRow(ctx, `SELECT id FROM payment_attempts WHERE provider='doku' AND provider_invoice_number=$1 AND environment=$2 AND store_id=$3`, event.Order.InvoiceNumber, credentials.Environment, credentials.StoreID).Scan(&attemptID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if storeID != credentials.StoreID || amount != expectedAmount {
-		return ErrForbidden
-	}
-	status := strings.ToUpper(strings.TrimSpace(event.Transaction.Status))
-	_, err = tx.Exec(ctx, `UPDATE payment_attempts SET status=$2, updated_at=now() WHERE id=$1`, attemptID, strings.ToLower(status))
-	if err != nil {
-		return err
-	}
-	if status == "SUCCESS" && paymentID != nil {
-		_, err = tx.Exec(ctx, `UPDATE payments SET status='verified', verified_at=COALESCE(verified_at,now()), updated_at=now() WHERE id=$1 AND store_id=$2 AND amount_idr=$3`, *paymentID, storeID, amount)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `UPDATE orders SET payment_status='paid', updated_at=now() WHERE id=$1 AND store_id=$2 AND total_idr=$3 AND payment_status<>'paid'`, orderID, storeID, amount)
-		if err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
+	return s.applyDOKUStatus(ctx, credentials.StoreID, attemptID, event.Order.InvoiceNumber, amount, event.Transaction.Status)
 }
 
 func dokuAmount(v any) (int64, error) {

@@ -50,6 +50,7 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
   const [number, setNumber] = useState("");
   const [instructions, setInstructions] = useState("");
   const [doku, setDoku] = useState<DokuStatus | null>(null);
+  const [notificationURL, setNotificationURL] = useState("");
   const [dokuStatuses, setDokuStatuses] = useState<Partial<Record<DokuEnvironment, DokuStatus>>>({});
   const [credentialEnvironment, setCredentialEnvironment] = useState<DokuEnvironment>("sandbox");
   const [activeEnvironment, setActiveEnvironment] = useState<DokuEnvironment>("sandbox");
@@ -64,13 +65,14 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
     const [pm, ful, sandboxRes, productionRes] = await Promise.all([
       apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
       apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
-      apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
+      apiFetch<{ doku: DokuStatus; notification_url: string }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
       apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
     ]);
     setMethods(pm.payment_methods || []);
     setFulfillment(ful.fulfillment);
     const statuses = { sandbox: sandboxRes.doku, production: productionRes.doku };
     setDokuStatuses(statuses);
+    setNotificationURL(sandboxRes.notification_url || "");
     setActiveEnvironment(sandboxRes.doku.active_environment);
     setDoku(statuses[credentialEnvironment]);
     setDokuCheckoutClientId(statuses[credentialEnvironment].checkout_client_id || "");
@@ -84,13 +86,14 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         const [pm, ful, sandboxRes, productionRes] = await Promise.all([
           apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
           apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
-          apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
+          apiFetch<{ doku: DokuStatus; notification_url: string }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
           apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
         ]);
         if (cancelled) return;
         setMethods(pm.payment_methods || []);
         setFulfillment(ful.fulfillment);
         setDokuStatuses({ sandbox: sandboxRes.doku, production: productionRes.doku });
+        setNotificationURL(sandboxRes.notification_url || "");
         setActiveEnvironment(sandboxRes.doku.active_environment);
         setDoku(sandboxRes.doku);
         setDokuCheckoutClientId(sandboxRes.doku.checkout_client_id || "");
@@ -221,6 +224,11 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
           <p className="mt-1 text-sm text-foreground-secondary">
             Active: {activeEnvironment === "production" ? "Live / Production" : "Test / Sandbox"}. Credential tiap mode terpisah dan secret tersimpan terenkripsi.
           </p>
+          {notificationURL ? (
+            <p className="mt-2 break-all text-sm text-foreground-secondary">
+              Set this Notification URL in DOKU Back Office for each active payment channel: <span className="font-medium text-foreground">{notificationURL}</span>. The callback URL only redirects customers and does not update payment status.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant={activeEnvironment === "sandbox" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("sandbox")} disabled={activeEnvironment === "sandbox"}>Use Test mode</Button>
