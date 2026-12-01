@@ -78,6 +78,8 @@ type BatchOption = {
   operational_status: string;
 };
 
+type PaymentMethodOption = { method_type: string; is_enabled: boolean };
+
 function newKey() {
   return Math.random().toString(36).slice(2, 10);
 }
@@ -90,9 +92,11 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
   const router = useRouter();
   const [customer, setCustomer] = useState<OrderCustomer | null>(null);
   const [fulfillment, setFulfillment] = useState("pickup");
-  const [paymentOption, setPaymentOption] = useState<"paid_by_admin" | "bank_transfer">(
+  const [paymentOption, setPaymentOption] = useState<"paid_by_admin" | "bank_transfer" | "doku_checkout">(
     "paid_by_admin",
   );
+  const [dokuEnabled, setDokuEnabled] = useState(false);
+  const submitKey = useRef<string | null>(null);
   const [notes, setNotes] = useState("");
   const [campaignId, setCampaignId] = useState("");
   const [batchId, setBatchId] = useState("");
@@ -124,11 +128,13 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
       apiFetch<{ campaigns: CampaignOption[] }>(`/api/v1/stores/${storeId}/campaigns`),
       apiFetch<{ batches: BatchOption[] }>(`/api/v1/stores/${storeId}/preorders`),
       apiFetch<{ attributes: AttributeDefinition[] }>(`/api/v1/stores/${storeId}/attributes`),
+      apiFetch<{ payment_methods: PaymentMethodOption[] }>(`/api/v1/stores/${storeId}/payment-methods`),
     ])
-      .then(([campRes, batchRes, attrRes]) => {
+      .then(([campRes, batchRes, attrRes, paymentRes]) => {
         setCampaigns(campRes.campaigns || []);
         setBatches(batchRes.batches || []);
         setAttributes(attrRes.attributes || []);
+        setDokuEnabled((paymentRes.payment_methods || []).some((m) => m.method_type === "doku_checkout" && m.is_enabled));
       })
       .catch(() => {
         /* selectors stay empty; create still works without relations */
@@ -405,6 +411,10 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
       setError("Select or add a customer.");
       return;
     }
+    if (paymentOption === "doku_checkout" && !dokuEnabled) {
+      setError("Enable DOKU Checkout in Settings → Commerce before creating this order.");
+      return;
+    }
     setBusy(true);
     try {
       const items = lines
@@ -414,7 +424,12 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           variant_id: l.variant_id,
           quantity: l.quantity,
         }));
-      const res = await apiFetch<{ order: { id: string } }>(`/api/v1/stores/${storeId}/orders`, {
+      if (paymentOption === "doku_checkout" && (!customer.email || customer.email.endsWith("@customers.local"))) {
+        setError("DOKU Checkout requires a customer email address.");
+        return;
+      }
+      submitKey.current ||= crypto.randomUUID();
+      const res = await apiFetch<{ order: { id: string }; checkout_url?: string }>(`/api/v1/stores/${storeId}/orders`, {
         method: "POST",
         body: {
           items,
@@ -427,7 +442,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           internal_notes: notes || undefined,
           campaign_id: campaignId || undefined,
           preorder_batch_id: batchId || undefined,
-          idempotency_key: crypto.randomUUID(),
+          idempotency_key: submitKey.current,
         },
       });
       if (draftId) {
@@ -439,6 +454,7 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
           /* ignore */
         }
       }
+      submitKey.current = null;
       router.push(`/stores/${storeId}/orders/${res.order.id}`);
       router.refresh();
     } catch (err) {
@@ -502,15 +518,21 @@ export function OrderEntryGrid({ storeId }: { storeId: string }) {
             id="payment-option"
             className="mt-1.5 flex h-11 w-full rounded-md border border-border bg-background px-3 text-sm"
             value={paymentOption}
-            onChange={(e) =>
-              setPaymentOption(e.target.value === "bank_transfer" ? "bank_transfer" : "paid_by_admin")
-            }
+            onChange={(e) => {
+              setPaymentOption(e.target.value as "paid_by_admin" | "bank_transfer" | "doku_checkout");
+              submitKey.current = null;
+            }}
           >
             <option value="paid_by_admin">Paid by admin</option>
             <option value="bank_transfer">Bank transfer (awaiting proof)</option>
+            <option value="doku_checkout">DOKU Checkout (payment link)</option>
           </select>
           <p className="mt-1.5 text-caption text-foreground-muted">
-            Paid by admin marks the order paid so it shows in Fulfillment immediately.
+            {paymentOption === "doku_checkout"
+              ? dokuEnabled
+                ? "Creates a DOKU Sandbox payment link. The order stays unpaid until DOKU confirms payment."
+                : "Enable DOKU Checkout in Settings → Commerce first."
+              : "Paid by admin marks the order paid so it shows in Fulfillment immediately."}
           </p>
         </div>
       </div>

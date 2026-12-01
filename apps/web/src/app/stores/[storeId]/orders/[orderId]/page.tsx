@@ -18,6 +18,7 @@ export default async function OrderDetailPage({
   if (!session) redirect(urls.auth());
 
   const data = await serverFetch<{
+    checkout_url?: string;
     order: {
       id: string;
       order_number: string;
@@ -204,6 +205,17 @@ export default async function OrderDetailPage({
             <p className="mt-1 text-caption text-foreground-secondary">
               {p.note || "Marked paid by admin"} · {formatIDR(p.amount_idr)}
             </p>
+          ) : p.method_type === "doku_checkout" ? (
+            <div className="mt-2 space-y-2 text-caption">
+              <p className="text-foreground-secondary">{formatIDR(p.amount_idr)} · {p.status === "verified" ? "Confirmed by DOKU" : "Awaiting DOKU confirmation"}</p>
+              {data.checkout_url ? (
+                <a href={data.checkout_url} target="_blank" rel="noopener noreferrer" className="text-brand-accessible-dark underline">
+                  Open DOKU Checkout payment link
+                </a>
+              ) : (
+                <p className="text-foreground-secondary">Payment link is not available yet.</p>
+              )}
+            </div>
           ) : (
             <>
               <p className="mt-1 text-caption text-foreground-secondary">
