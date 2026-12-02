@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rubicahq/pikko/services/api/internal/config"
@@ -16,34 +17,34 @@ import (
 )
 
 var (
-	ErrNotFound       = errors.New("store not found")
-	ErrForbidden      = errors.New("forbidden")
-	ErrSlugTaken      = errors.New("slug unavailable")
-	ErrInvalidInput   = errors.New("invalid input")
-	ErrCannotArchive  = errors.New("cannot archive store")
-	ErrNoActiveDraft  = errors.New("no active onboarding draft")
+	ErrNotFound      = errors.New("store not found")
+	ErrForbidden     = errors.New("forbidden")
+	ErrSlugTaken     = errors.New("slug unavailable")
+	ErrInvalidInput  = errors.New("invalid input")
+	ErrCannotArchive = errors.New("cannot archive store")
+	ErrNoActiveDraft = errors.New("no active onboarding draft")
 )
 
 type Store struct {
-	ID                 uuid.UUID  `json:"id"`
-	Name               string     `json:"name"`
-	Slug               string     `json:"slug"`
-	Category           string     `json:"category"`
-	SellingModel       string     `json:"selling_model"`
-	Currency           string     `json:"currency"`
-	Timezone           string     `json:"timezone"`
-	Locale             string     `json:"locale"`
-	Theme              string     `json:"theme"`
-	PublicationStatus  string     `json:"publication_status"`
-	CheckoutEnabled    bool       `json:"checkout_enabled"`
-	ArchivedAt         *time.Time `json:"archived_at,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	Role               string     `json:"role,omitempty"`
-	Permissions        []string   `json:"permissions,omitempty"`
-	StorefrontURL      string     `json:"storefront_url,omitempty"`
-	StoreIconFileID    *uuid.UUID `json:"store_icon_file_id,omitempty"`
-	StoreIconURL       string     `json:"store_icon_url,omitempty"`
+	ID                uuid.UUID  `json:"id"`
+	Name              string     `json:"name"`
+	Slug              string     `json:"slug"`
+	Category          string     `json:"category"`
+	SellingModel      string     `json:"selling_model"`
+	Currency          string     `json:"currency"`
+	Timezone          string     `json:"timezone"`
+	Locale            string     `json:"locale"`
+	Theme             string     `json:"theme"`
+	PublicationStatus string     `json:"publication_status"`
+	CheckoutEnabled   bool       `json:"checkout_enabled"`
+	ArchivedAt        *time.Time `json:"archived_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	Role              string     `json:"role,omitempty"`
+	Permissions       []string   `json:"permissions,omitempty"`
+	StorefrontURL     string     `json:"storefront_url,omitempty"`
+	StoreIconFileID   *uuid.UUID `json:"store_icon_file_id,omitempty"`
+	StoreIconURL      string     `json:"store_icon_url,omitempty"`
 }
 
 type OnboardingDraft struct {
@@ -443,6 +444,7 @@ func (s *Service) LastDraftPlan(ctx context.Context, userID uuid.UUID) (planCode
 
 type PatchInput struct {
 	Name         *string `json:"name"`
+	Slug         *string `json:"slug"`
 	Category     *string `json:"category"`
 	SellingModel *string `json:"selling_model"`
 	DisplayName  *string `json:"-"`
@@ -453,7 +455,13 @@ func (s *Service) Patch(ctx context.Context, userID, storeID uuid.UUID, in Patch
 	if err != nil {
 		return nil, err
 	}
-	_ = stAuth
+	if in.Slug != nil {
+		candidate := strings.ToLower(strings.TrimSpace(*in.Slug))
+		if !validate.ValidateSlug(candidate) {
+			return nil, ErrInvalidInput
+		}
+		in.Slug = &candidate
+	}
 	sets := []string{"updated_at=now()"}
 	args := []any{storeID}
 	n := 2
@@ -481,8 +489,60 @@ func (s *Service) Patch(ctx context.Context, userID, storeID uuid.UUID, in Patch
 		args = append(args, *in.SellingModel)
 		n++
 	}
+	if in.Slug != nil && *in.Slug != stAuth.Slug {
+		return s.patchWithSlug(ctx, userID, storeID, in, sets, args, n)
+	}
 	q := fmt.Sprintf(`UPDATE stores SET %s WHERE id=$1`, strings.Join(sets, ", "))
 	if _, err := s.DB.Exec(ctx, q, args...); err != nil {
+		return nil, err
+	}
+	return s.GetAuthorized(ctx, userID, storeID)
+}
+
+func (s *Service) patchWithSlug(ctx context.Context, userID, storeID uuid.UUID, in PatchInput, sets []string, args []any, n int) (*Store, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var oldSlug string
+	if err := tx.QueryRow(ctx, `SELECT slug FROM stores WHERE id=$1 FOR UPDATE`, storeID).Scan(&oldSlug); err != nil {
+		return nil, err
+	}
+	if oldSlug == *in.Slug {
+		if err := tx.Rollback(ctx); err != nil {
+			return nil, err
+		}
+		return s.GetAuthorized(ctx, userID, storeID)
+	}
+	// Serialize claims to the same slug across both stores and aliases.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, *in.Slug); err != nil {
+		return nil, err
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM stores WHERE slug=$1 UNION ALL SELECT 1 FROM store_slug_aliases WHERE slug=$1 AND store_id<>$2)`, *in.Slug, storeID).Scan(&taken); err != nil {
+		return nil, err
+	}
+	if taken {
+		return nil, ErrSlugTaken
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM store_slug_aliases WHERE slug=$1 AND store_id=$2`, *in.Slug, storeID); err != nil {
+		return nil, err
+	}
+	sets = append(sets, fmt.Sprintf("slug=$%d", n))
+	args = append(args, *in.Slug)
+	q := fmt.Sprintf(`UPDATE stores SET %s WHERE id=$1`, strings.Join(sets, ", "))
+	if _, err := tx.Exec(ctx, q, args...); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrSlugTaken
+		}
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO store_slug_aliases (store_id, slug) VALUES ($1,$2) ON CONFLICT (slug) DO NOTHING`, storeID, oldSlug); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.GetAuthorized(ctx, userID, storeID)

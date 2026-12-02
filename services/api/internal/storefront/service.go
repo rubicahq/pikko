@@ -520,7 +520,8 @@ func (s *Service) PublicBySlug(ctx context.Context, slug string) (*PublicStore, 
 	err := s.DB.QueryRow(ctx, `
 		SELECT id, name, slug, publication_status, checkout_enabled, currency, locale, timezone
 		FROM stores
-		WHERE slug=$1 AND archived_at IS NULL AND publication_status='published'
+		WHERE (slug=$1 OR id=(SELECT store_id FROM store_slug_aliases WHERE slug=$1))
+		  AND archived_at IS NULL AND publication_status='published'
 	`, slug).Scan(&ps.ID, &ps.Name, &ps.Slug, &ps.PublicationStatus, &ps.CheckoutEnabled, &ps.Currency, &ps.Locale, &ps.Timezone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   getPublicBatches,
   getPublicCatalogs,
@@ -50,6 +50,7 @@ export default async function PublicStorePage({ params }: Props) {
   if (RESERVED_STOREFRONT_SLUGS.has(storeSlug)) notFound();
   const data = await getPublicStore(storeSlug);
   if (!data) notFound();
+  if (data.store.slug !== storeSlug) redirect(urls.storefrontPath(data.store.slug));
   const { store } = data;
   const sf = store.storefront;
   const [{ products }, batches, lives, catalogs] = await Promise.all([
