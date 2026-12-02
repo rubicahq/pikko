@@ -87,7 +87,7 @@ func (s *Service) chatHeuristic(ctx context.Context, cc CallContext, msgs []Chat
 	q := strings.ToLower(strings.TrimSpace(last.Content))
 	name, args := matchHeuristicTool(q)
 	if name == "" {
-		tools := s.ListTools(cc.Role)
+		tools := s.ListToolsForContext(cc)
 		names := make([]string, 0, len(tools))
 		for _, t := range tools {
 			names = append(names, t.Name)
@@ -206,7 +206,7 @@ func summarizeToolResult(name string, res CallResult) string {
 }
 
 func (s *Service) chatWithAI(ctx context.Context, cc CallContext, msgs []ChatMessage) (*ChatResponse, error) {
-	tools := s.ListTools(cc.Role)
+	tools := s.ListToolsForContext(cc)
 	oaTools := make([]map[string]any, 0, len(tools))
 	for _, t := range tools {
 		var params any

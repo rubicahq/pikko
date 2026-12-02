@@ -54,10 +54,15 @@ func (s *Service) ensureTools() {
 
 // ListTools returns MCP tools the membership role may call.
 func (s *Service) ListTools(role string) []Tool {
+	return s.ListToolsForContext(CallContext{Role: role})
+}
+
+// ListToolsForContext applies role permissions and optional simulator restrictions.
+func (s *Service) ListToolsForContext(cc CallContext) []Tool {
 	s.ensureTools()
 	out := make([]Tool, 0, len(s.tools))
 	for _, t := range s.tools {
-		if rbac.HasPermission(role, t.Permission) {
+		if rbac.HasPermission(cc.Role, t.Permission) && (cc.AllowedTools == nil || cc.AllowedTools[t.Name]) {
 			out = append(out, t.Tool)
 		}
 	}
@@ -83,6 +88,9 @@ func (s *Service) Call(ctx context.Context, cc CallContext, req CallRequest) Cal
 	}
 	if meta == nil {
 		return errResult(name, "unknown_tool", ErrUnknownTool.Error())
+	}
+	if cc.AllowedTools != nil && !cc.AllowedTools[name] {
+		return errResult(name, "forbidden", ErrForbiddenTool.Error())
 	}
 	if !rbac.HasPermission(cc.Role, meta.Permission) {
 		return errResult(name, "forbidden", ErrForbiddenTool.Error())

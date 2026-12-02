@@ -13,12 +13,14 @@ import (
 
 	"github.com/rubicahq/pikko/services/api/internal/auth"
 	"github.com/rubicahq/pikko/services/api/internal/config"
+	"github.com/rubicahq/pikko/services/api/internal/connie"
 	"github.com/rubicahq/pikko/services/api/internal/syshealth"
 	"github.com/rubicahq/pikko/services/api/internal/validate"
 )
 
 type HQHandlers struct {
 	Auth    *auth.Service
+	Connie  *connie.Service
 	Health  *syshealth.Service
 	Checker *syshealth.Checker
 	Alerter *syshealth.Alerter
@@ -132,7 +134,7 @@ func (h *HQHandlers) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": true, "email": res.Email, "cooldown_seconds": res.CooldownSeconds,
-			"message": "If this email can receive mail, a sign-in link is on the way.",
+			"message":   "If this email can receive mail, a sign-in link is on the way.",
 			"dev_token": res.DevToken,
 		})
 		return
