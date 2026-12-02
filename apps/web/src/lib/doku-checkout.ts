@@ -4,6 +4,7 @@ const checkoutOrigins = new Set([
   "https://sandbox.doku.com",
   "https://jokul.doku.com",
   "https://checkout.doku.com",
+  "https://staging.doku.com",
 ]);
 
 export function isDOKUCheckoutURL(paymentUrl: string): boolean {
