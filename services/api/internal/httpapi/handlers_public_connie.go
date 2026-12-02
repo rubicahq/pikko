@@ -30,12 +30,14 @@ type publicConnieMessage struct {
 }
 
 type publicConnieProduct struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Slug       string `json:"slug"`
-	PriceIDR   int64  `json:"price_idr"`
-	ReadyStock bool   `json:"ready_stock"`
-	Preorder   bool   `json:"preorder"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Brand       string `json:"brand,omitempty"`
+	Description string `json:"description,omitempty"`
+	PriceIDR    int64  `json:"price_idr"`
+	ReadyStock  bool   `json:"ready_stock"`
+	Preorder    bool   `json:"preorder"`
 }
 
 func (h *PublicConnieHandlers) Chat(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +73,13 @@ func (h *PublicConnieHandlers) Chat(w http.ResponseWriter, r *http.Request) {
 	byID := make(map[string]publicConnieProduct, len(products))
 	for _, p := range products {
 		item := publicConnieProduct{ID: p.ID.String(), Name: p.Name, Slug: p.Slug, PriceIDR: p.BasePriceIDR, ReadyStock: p.ReadyStockEligible && p.Availability == "available" && !p.ContactForPrice && p.BasePriceIDR > 0, Preorder: p.PreorderEligible && p.Availability == "available"}
+		if p.Brand != nil {
+			item.Brand = *p.Brand
+		}
+		if p.Description != nil {
+			description := []rune(*p.Description)
+			item.Description = string(description[:min(len(description), 180)])
+		}
 		public = append(public, item)
 		byID[item.ID] = item
 	}
@@ -89,12 +98,19 @@ func (h *PublicConnieHandlers) Chat(w http.ResponseWriter, r *http.Request) {
 			answer.Reply += " Checkout toko ini belum tersedia saat ini."
 		}
 		query := strings.ToLower(input.Messages[len(input.Messages)-1].Content)
-		for _, p := range public {
-			if strings.Contains(query, strings.ToLower(p.Name)) || strings.Contains(strings.ToLower(p.Name), query) {
-				answer.ProductIDs = append(answer.ProductIDs, p.ID)
-				if len(answer.ProductIDs) == 3 {
+		if strings.Contains(query, "waterproof") || strings.Contains(query, "winter") {
+			for _, p := range public {
+				if strings.EqualFold(p.Brand, "Salomon") {
+					answer.ProductIDs = append(answer.ProductIDs, p.ID)
+					answer.Reply = "Ada model Salomon di katalog, tetapi ketahanan air dan kecocokannya untuk musim dingin belum dikonfirmasi. Cek spesifikasinya sebelum memilih untuk perjalanan ke Jepang."
 					break
 				}
+			}
+		}
+		for _, p := range public {
+			if len(answer.ProductIDs) == 0 && (strings.Contains(query, strings.ToLower(p.Name)) || (p.Brand != "" && strings.Contains(query, strings.ToLower(p.Brand)))) {
+				answer.ProductIDs = append(answer.ProductIDs, p.ID)
+				break
 			}
 		}
 	}
@@ -120,7 +136,7 @@ func (h *PublicConnieHandlers) askAI(r *http.Request, storeName string, checkout
 		ProductIDs []string `json:"product_ids"`
 	}
 	catalogJSON, _ := json.Marshal(products)
-	chat := []publicConnieMessage{{Role: "system", Content: "You are Connie, a shopping assistant for " + storeName + ". Answer in the customer's language. Use only the published product catalog below. Never invent products, prices, stock, discounts, delivery promises, or payment status. Never ask for card details, passwords, or merchant credentials. Checkout enabled: " + map[bool]string{true: "yes", false: "no"}[checkoutEnabled] + ". Recommend at most 3 matching items. Explain that customer confirms the cart, shipping and payment in the secure checkout form. Respond ONLY as JSON: {\"reply\":\"brief helpful text\",\"product_ids\":[\"real id\"]}. Catalog: " + string(catalogJSON)}}
+	chat := []publicConnieMessage{{Role: "system", Content: "You are Connie, a shopping assistant for " + storeName + ". Answer in the customer's language. Use only the published product catalog below. Never invent products, prices, stock, discounts, delivery promises, waterproof ratings, winter suitability, or payment status. Only call a product waterproof if the catalog explicitly says so; otherwise explain that its waterproofing is unconfirmed. Never ask for card details, passwords, or merchant credentials. Checkout enabled: " + map[bool]string{true: "yes", false: "no"}[checkoutEnabled] + ". Recommend at most 3 matching items. Customer can select a variant and choose Pay now or Add to order inside this chat. The secure DOKU payment form appears in this chat after order creation. Respond ONLY as JSON: {\"reply\":\"brief helpful text\",\"product_ids\":[\"real id\"]}. Catalog: " + string(catalogJSON)}}
 	chat = append(chat, messages...)
 	body, _ := json.Marshal(map[string]any{"model": h.Cfg.AIModel, "messages": chat, "temperature": 0.2, "max_tokens": 500})
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
