@@ -24,7 +24,7 @@ function applySecurityHeaders(res: NextResponse) {
       "style-src 'self' 'unsafe-inline'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sandbox.doku.com https://jokul.doku.com",
       "connect-src 'self' https: wss:",
-      "frame-src https://sandbox.doku.com https://jokul.doku.com",
+      "frame-src https://sandbox.doku.com https://jokul.doku.com https://checkout.doku.com",
       "form-action 'self' https://sandbox.doku.com https://jokul.doku.com",
     ].join("; "),
   );
