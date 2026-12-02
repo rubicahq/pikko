@@ -52,8 +52,6 @@ def main():
     store_id, status, checkout = one(
         "SELECT id, publication_status, checkout_enabled FROM stores WHERE slug='rick-store';"
     )
-    if status != "published" or checkout != "t":
-        raise RuntimeError("Rick Store must be published with checkout enabled")
     environment, credential_count = one(
         "SELECT COALESCE((SELECT active_environment FROM store_doku_settings WHERE store_id="
         + literal(store_id) + "),'sandbox'), "
@@ -76,7 +74,7 @@ def main():
                    "shipping" if shipping == "t" else None)
     if not fulfillment:
         raise RuntimeError("No fulfillment method enabled for Rick Store")
-    print("Rick Store verified: published, checkout enabled, DOKU Sandbox active", flush=True)
+    print(f"Rick Store verified: DOKU Sandbox active; original publication={status}, checkout={checkout}", flush=True)
 
     ids = []
     for name, slug, price, sku in PRODUCTS:
@@ -92,7 +90,33 @@ def main():
                        + " AND slug=" + literal(slug) + ";")[0])
     print("Demo products ready: " + str(len(ids)), flush=True)
 
+    # Public checkout requires both flags. Restore their exact previous values,
+    # including when a DOKU request fails partway through the batch.
+    sql("UPDATE stores SET publication_status='published', checkout_enabled=true WHERE id="
+        + literal(store_id) + ";")
     results = []
+    try:
+        create_orders(ids, payment_id, fulfillment, results)
+    finally:
+        sql("UPDATE stores SET publication_status=" + literal(status)
+            + ", checkout_enabled=" + ("true" if checkout == "t" else "false")
+            + " WHERE id=" + literal(store_id) + ";")
+        print("Rick Store publication and checkout settings restored", flush=True)
+
+    count = one(
+        "SELECT count(*) FROM payment_attempts pa JOIN orders o ON o.id=pa.order_id "
+        "WHERE o.store_id=" + literal(store_id) + " AND o.idempotency_key LIKE "
+        "'rick-jastip-jp-demo-20261202-%' AND pa.provider='doku' "
+        "AND pa.environment='sandbox' AND pa.checkout_url IS NOT NULL;"
+    )[0]
+    if int(count) < 20:
+        raise RuntimeError(f"Expected 20 persisted Sandbox checkout links, found {count}")
+    print("VERIFIED_SANDBOX_CHECKOUTS=" + count, flush=True)
+    for number, order_number, url in results:
+        print(f"RICK_DEMO_ORDER_{number:02d}={order_number}|{url}", flush=True)
+
+
+def create_orders(ids, payment_id, fulfillment, results):
     for index in range(20):
         number = index + 1
         payload = {
@@ -125,19 +149,6 @@ def main():
         order = result.get("order") or {}
         results.append((number, order.get("order_number", ""), url))
         print(f"Checkout ready: {number:02d}/20", flush=True)
-
-    count = one(
-        "SELECT count(*) FROM payment_attempts pa JOIN orders o ON o.id=pa.order_id "
-        "WHERE o.store_id=" + literal(store_id) + " AND o.idempotency_key LIKE "
-        "'rick-jastip-jp-demo-20261202-%' AND pa.provider='doku' "
-        "AND pa.environment='sandbox' AND pa.checkout_url IS NOT NULL;"
-    )[0]
-    if int(count) < 20:
-        raise RuntimeError(f"Expected 20 persisted Sandbox checkout links, found {count}")
-    print("VERIFIED_SANDBOX_CHECKOUTS=" + count, flush=True)
-    for number, order_number, url in results:
-        print(f"RICK_DEMO_ORDER_{number:02d}={order_number}|{url}", flush=True)
-
 
 if __name__ == "__main__":
     try:
