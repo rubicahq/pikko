@@ -2,6 +2,12 @@ name: Verify Rick Store VA availability
 
 on:
   workflow_dispatch:
+    inputs:
+      create_sandbox_order:
+        description: "Create one Rick Store demo order and request BCA VA in sandbox"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -23,3 +29,12 @@ jobs:
           echo "::warning title=Rick Store VA availability::banks=$banks reason=$reason"
           test "$status" = '200'
           python3 -m json.tool /tmp/va-banks.json >/dev/null
+      - name: Check out smoke script
+        if: ${{ inputs.create_sandbox_order == true }}
+        uses: actions/checkout@v4
+      - name: Submit sandbox order and verify tracking
+        if: ${{ inputs.create_sandbox_order == true }}
+        env:
+          PIKKO_SMOKE_RUN_ID: ${{ github.run_id }}
+        run: |
+          python3 scripts/verify-rick-va-sandbox.py
