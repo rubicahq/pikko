@@ -8,6 +8,7 @@ import { DokuStatusCheck } from "@/components/orders/doku-status-check";
 import { OrderRelationsEditor } from "@/components/orders/order-relations-editor";
 import { OrderItemsAndRevisions } from "@/components/orders/order-revisions-panel";
 import { Badge } from "@/components/ui/badge";
+import { CreditCard, MapPin, PackageCheck, UserRound } from "lucide-react";
 
 export default async function OrderDetailPage({
   params,
@@ -72,20 +73,21 @@ export default async function OrderDetailPage({
   const { order: o, payment: p } = data;
 
   return (
-    <div className="mx-auto max-w-dashboard">
-      <Link href={`/stores/${storeId}/orders`} className="text-sm text-foreground-secondary hover:text-foreground">
+    <div className="mx-auto max-w-dashboard space-y-6 pb-12">
+      <Link href={`/stores/${storeId}/orders`} className="inline-flex text-sm text-foreground-secondary hover:text-foreground">
         ← Orders
       </Link>
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[30px] font-medium text-foreground">{o.order_number}</h1>
-          <p className="mt-1 text-sm text-foreground-secondary">
+          <p className="text-xs font-medium uppercase tracking-wider text-foreground-muted">Order details</p>
+          <h1 className="mt-1 break-all text-[30px] font-semibold tracking-tight text-foreground">{o.order_number}</h1>
+          <p className="mt-1 text-sm leading-6 text-foreground-secondary">
             {new Date(o.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} (Asia/Jakarta)
             {o.source ? ` · ${o.source.replaceAll("_", " ")}` : ""}
             {o.batch_name_snapshot ? ` · ${o.batch_name_snapshot}` : ""}
           </p>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-2">
           <Badge tone="neutral">{o.order_status.replaceAll("_", " ")}</Badge>
           <Badge tone={o.payment_status === "paid" ? "success" : "warning"}>
             {o.payment_status.replaceAll("_", " ")}
@@ -94,22 +96,28 @@ export default async function OrderDetailPage({
         </div>
       </div>
 
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-[10px] border border-border p-4">
-          <h2 className="text-sm font-medium">Customer</h2>
-          <dl className="mt-2 space-y-1.5 text-caption">
+      <section className="grid gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-3 sm:p-5" aria-label="Order summary">
+        <div className="min-w-0 sm:border-r sm:border-border sm:pr-4"><p className="text-xs text-foreground-muted">Total order</p><p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{formatIDR(o.total_idr)}</p></div>
+        <div className="min-w-0 sm:border-r sm:border-border sm:pr-4"><p className="text-xs text-foreground-muted">Customer</p><p className="mt-1 truncate font-medium text-foreground">{o.customer_name}</p><p className="truncate text-xs text-foreground-secondary">{o.customer_email}</p></div>
+        <div className="min-w-0"><p className="text-xs text-foreground-muted">Payment</p><p className="mt-1 font-medium capitalize text-foreground">{p?.method_type?.replaceAll("_", " ") || "Not selected"}</p><p className="text-xs capitalize text-foreground-secondary">{o.payment_status.replaceAll("_", " ")}</p></div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="min-w-0 rounded-xl border border-border bg-background p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><UserRound className="h-4 w-4 text-foreground-secondary" /> Customer</h2>
+          <dl className="mt-4 space-y-3 text-sm">
             <div>
-              <dt className="text-foreground-secondary">Name</dt>
-              <dd>{o.customer_name}</dd>
+              <dt className="text-xs text-foreground-muted">Name</dt>
+              <dd className="mt-0.5 break-words font-medium">{o.customer_name}</dd>
             </div>
             <div>
-              <dt className="text-foreground-secondary">Email</dt>
-              <dd>{o.customer_email}</dd>
+              <dt className="text-xs text-foreground-muted">Email</dt>
+              <dd className="mt-0.5 break-all">{o.customer_email || "—"}</dd>
             </div>
             {o.customer_phone ? (
               <div>
-                <dt className="text-foreground-secondary">Phone</dt>
-                <dd>{o.customer_phone}</dd>
+                <dt className="text-xs text-foreground-muted">Phone</dt>
+                <dd className="mt-0.5">{o.customer_phone}</dd>
               </div>
             ) : null}
             <div className="pt-2">
@@ -139,16 +147,16 @@ export default async function OrderDetailPage({
           </dl>
         </section>
 
-        <section className="rounded-[10px] border border-border p-4">
-          <h2 className="text-sm font-medium">Fulfillment</h2>
-          <p className="mt-2 text-caption capitalize">{o.fulfillment_method.replaceAll("_", " ")}</p>
+        <section className="min-w-0 rounded-xl border border-border bg-background p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><PackageCheck className="h-4 w-4 text-foreground-secondary" /> Fulfillment</h2>
+          <p className="mt-4 text-sm font-medium capitalize">{o.fulfillment_method.replaceAll("_", " ")}</p>
           {o.shipping_line1 ? (
-            <p className="mt-1 text-caption text-foreground-secondary">
+            <p className="mt-2 flex items-start gap-2 text-sm text-foreground-secondary"><MapPin className="mt-0.5 h-4 w-4 shrink-0" />
               {o.shipping_line1}
               {o.shipping_city ? `, ${o.shipping_city}` : ""}
             </p>
           ) : null}
-          <div className="mt-3 space-y-0.5 border-t border-border pt-2.5 text-caption">
+          <div className="mt-5 space-y-2 border-t border-border pt-4 text-sm">
             <div className="flex justify-between">
               <span>Subtotal</span>
               <span className="tabular-nums">{formatIDR(o.subtotal_idr)}</span>
@@ -165,7 +173,7 @@ export default async function OrderDetailPage({
                 <span className="tabular-nums">{formatIDR(o.shipping_fee_idr)}</span>
               </div>
             ) : null}
-            <div className="flex justify-between pt-0.5 text-sm font-medium">
+            <div className="flex justify-between border-t border-border pt-3 font-semibold">
               <span>Total</span>
               <span className="tabular-nums">{formatIDR(o.total_idr)}</span>
             </div>
@@ -173,7 +181,7 @@ export default async function OrderDetailPage({
         </section>
       </div>
 
-      <div className="mt-4">
+      <div>
         <OrderRelationsEditor
           storeId={storeId}
           orderId={o.id}
@@ -183,7 +191,7 @@ export default async function OrderDetailPage({
         />
       </div>
 
-      <div className="mt-4">
+      <div>
         <OrderItemsAndRevisions
           storeId={storeId}
           orderId={o.id}
@@ -193,8 +201,8 @@ export default async function OrderDetailPage({
       </div>
 
       {p ? (
-        <section className="mt-4 rounded-[10px] border border-border p-4">
-          <h2 className="text-sm font-medium">Payment</h2>
+        <section className="rounded-xl border border-border bg-background p-5 shadow-sm">
+          <h2 className="flex items-center gap-2 text-base font-semibold"><CreditCard className="h-4 w-4 text-foreground-secondary" /> Payment</h2>
           <p className="mt-1.5 text-caption capitalize">
             {p.method_type === "paid_by_admin"
               ? "Paid by admin"
