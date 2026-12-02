@@ -54,13 +54,13 @@ type CallRequest struct {
 
 // CallResult is returned to Connie / API clients.
 type CallResult struct {
-	Name    string `json:"name"`
-	OK      bool   `json:"ok"`
-	Result  any    `json:"result,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Code    string `json:"code,omitempty"`
+	Name    string         `json:"name"`
+	OK      bool           `json:"ok"`
+	Result  any            `json:"result,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	Code    string         `json:"code,omitempty"`
 	Content []ContentBlock `json:"content"`
-	IsError bool   `json:"isError"`
+	IsError bool           `json:"isError"`
 }
 
 // ContentBlock mirrors MCP text content for tool results.
@@ -99,5 +99,5 @@ type ChatResponse struct {
 	ToolResults  []CallResult `json:"tool_results,omitempty"`
 	ToolsUsed    []string     `json:"tools_used,omitempty"`
 	AIConfigured bool         `json:"ai_configured"`
-	Mode         string       `json:"mode"` // ai | heuristic
+	Mode         string       `json:"mode"` // ai | heuristic | lookup
 }
