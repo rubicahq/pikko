@@ -45,6 +45,39 @@ type dokuMCPTool struct {
 	} `json:"inputSchema"`
 }
 
+func (c *dokuMCP) listTools(ctx context.Context) ([]dokuMCPTool, error) {
+	var all []dokuMCPTool
+	cursor := ""
+	seen := map[string]bool{}
+	for page := 0; page < 10; page++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		listed, err := c.request(ctx, "tools/list", params, 2+page)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Tools      []dokuMCPTool `json:"tools"`
+			NextCursor string        `json:"nextCursor"`
+		}
+		if json.Unmarshal(listed, &response) != nil {
+			return nil, ErrDOKUUnavailable
+		}
+		all = append(all, response.Tools...)
+		if response.NextCursor == "" {
+			return all, nil
+		}
+		if seen[response.NextCursor] {
+			return nil, ErrDOKUUnavailable
+		}
+		seen[response.NextCursor] = true
+		cursor = response.NextCursor
+	}
+	return nil, ErrDOKUUnavailable
+}
+
 func (c *dokuMCP) request(ctx context.Context, method string, params any, id int) (json.RawMessage, error) {
 	payload := map[string]any{"jsonrpc": "2.0", "method": method}
 	if id != 0 {
@@ -119,17 +152,11 @@ func (s *Service) dokuVAClient(ctx context.Context, storeID uuid.UUID) (*dokuMCP
 	if _, err = c.request(ctx, "notifications/initialized", nil, 0); err != nil {
 		return nil, nil, "", err
 	}
-	listed, err := c.request(ctx, "tools/list", map[string]any{}, 2)
+	tools, err := c.listTools(ctx)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	var tools struct {
-		Tools []dokuMCPTool `json:"tools"`
-	}
-	if json.Unmarshal(listed, &tools) != nil {
-		return nil, nil, "", ErrDOKUUnavailable
-	}
-	return c, tools.Tools, credentials.Environment, nil
+	return c, tools, credentials.Environment, nil
 }
 
 func dokuVATool(tools []dokuMCPTool) *dokuMCPTool {
@@ -153,7 +180,7 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		return []string{}, "mcp_unavailable", nil
 	}
 	if dokuVATool(tools) == nil {
-		return []string{}, "va_tool_missing", nil
+		return []string{}, fmt.Sprintf("va_tool_missing_%d_tools", len(tools)), nil
 	}
 	if _, err := dokuVAArguments(dokuVATool(tools), &Order{ID: uuid.Nil}, &Payment{AmountIDR: 1}, "BCA"); err != nil {
 		return []string{}, "va_schema_unsupported", nil
@@ -342,18 +369,12 @@ func (s *Service) reconcileDOKUViaMCP(ctx context.Context, order *Order, attempt
 	if _, err = c.request(ctx, "notifications/initialized", nil, 0); err != nil {
 		return err
 	}
-	listed, err := c.request(ctx, "tools/list", map[string]any{}, 2)
+	tools, err := c.listTools(ctx)
 	if err != nil {
 		return err
 	}
-	var tools struct {
-		Tools []dokuMCPTool `json:"tools"`
-	}
-	if json.Unmarshal(listed, &tools) != nil {
-		return ErrDOKUUnavailable
-	}
 	argName := ""
-	for _, tool := range tools.Tools {
+	for _, tool := range tools {
 		if tool.Name == "get_transaction_by_invoice_number" {
 			for name := range tool.InputSchema.Properties {
 				n := strings.ToLower(strings.ReplaceAll(name, "_", ""))
