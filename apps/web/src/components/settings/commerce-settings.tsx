@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, type Store } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { IdrInput } from "@/components/ui/idr-input";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,8 @@ type DokuStatus = {
 type DokuEnvironment = "sandbox" | "production";
 
 export function CommerceSettings({ storeId }: { storeId: string }) {
+  const [checkoutEnabled, setCheckoutEnabled] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [fulfillment, setFulfillment] = useState<Fulfillment>({
     shipping_enabled: false,
@@ -62,12 +64,14 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   async function reload() {
-    const [pm, ful, sandboxRes, productionRes] = await Promise.all([
+    const [pm, ful, sandboxRes, productionRes, storeRes] = await Promise.all([
       apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
       apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
       apiFetch<{ doku: DokuStatus; notification_url: string }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
       apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
+      apiFetch<{ store: Store }>(`/api/v1/stores/${storeId}`),
     ]);
+    setCheckoutEnabled(storeRes.store.checkout_enabled);
     setMethods(pm.payment_methods || []);
     setFulfillment(ful.fulfillment);
     const statuses = { sandbox: sandboxRes.doku, production: productionRes.doku };
@@ -81,30 +85,12 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const [pm, ful, sandboxRes, productionRes] = await Promise.all([
-          apiFetch<{ payment_methods: PaymentMethod[] }>(`/api/v1/stores/${storeId}/payment-methods`),
-          apiFetch<{ fulfillment: Fulfillment }>(`/api/v1/stores/${storeId}/fulfillment`),
-          apiFetch<{ doku: DokuStatus; notification_url: string }>(`/api/v1/stores/${storeId}/doku-credentials?environment=sandbox`),
-          apiFetch<{ doku: DokuStatus }>(`/api/v1/stores/${storeId}/doku-credentials?environment=production`),
-        ]);
-        if (cancelled) return;
-        setMethods(pm.payment_methods || []);
-        setFulfillment(ful.fulfillment);
-        setDokuStatuses({ sandbox: sandboxRes.doku, production: productionRes.doku });
-        setNotificationURL(sandboxRes.notification_url || "");
-        setActiveEnvironment(sandboxRes.doku.active_environment);
-        setDoku(sandboxRes.doku);
-        setDokuCheckoutClientId(sandboxRes.doku.checkout_client_id || "");
-        setDokuMcpClientId(sandboxRes.doku.mcp_client_id || "");
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    reload().catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load settings.");
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  // Initial load is scoped to the store. Subsequent reloads follow mutations.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId]);
 
   function selectCredentialEnvironment(environment: DokuEnvironment) {
@@ -161,7 +147,7 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         method: "POST",
         body: { method_type: "doku_checkout" },
       });
-      setMessage("DOKU Checkout enabled for this store.");
+      setMessage("DOKU payment method added. Checkout opens after a delivery or pickup option is saved.");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to enable DOKU Checkout.");
@@ -187,6 +173,7 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
       setDokuCheckoutSecret("");
       setDokuMcpApiKey("");
       setMessage(`Credential DOKU ${credentialEnvironment === "production" ? "Live" : "Test"} tersimpan untuk toko ini.`);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save DOKU credentials.");
     }
@@ -207,33 +194,77 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
     }
   }
 
+  async function toggleMethod(method: PaymentMethod) {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/stores/${storeId}/payment-methods/${method.id}`, {
+        method: "PATCH", body: { is_enabled: !method.is_enabled },
+      });
+      setMessage(`${method.method_type === "doku_checkout" ? "DOKU Checkout" : method.bank_name} ${method.is_enabled ? "disabled" : "enabled"}.`);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update payment method.");
+    }
+  }
+
+  const activePayment = methods.some((method) => method.is_enabled && (method.method_type !== "doku_checkout" || dokuStatuses[activeEnvironment]?.checkout_configured));
+  const activeFulfillment = fulfillment.shipping_enabled || fulfillment.free_shipping_enabled || fulfillment.pickup_enabled;
+  const dokuMethod = methods.find((method) => method.method_type === "doku_checkout");
+  const statusMismatch = !loading && checkoutEnabled !== null && checkoutEnabled !== (activePayment && activeFulfillment);
+
+  async function refreshCheckoutStatus() {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/stores/${storeId}/checkout-status/refresh`, { method: "POST" });
+      await reload();
+      setMessage("Checkout status refreshed from saved payment and delivery settings.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to refresh checkout status.");
+    }
+  }
+
   return (
-    <div className="mt-10 space-y-10 border-t border-border pt-10">
-      <div>
-        <h2 className="text-xl font-medium text-foreground">Payments & fulfillment</h2>
+    <div className="space-y-6">
+      <div className={`rounded-xl border p-5 ${checkoutEnabled ? "border-success/30 bg-success/5" : "border-warning/30 bg-warning/5"}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-foreground-secondary">Storefront checkout</p>
+            <h2 className="mt-1 text-xl font-semibold text-foreground">{loading ? "Checking setup…" : checkoutEnabled ? "Ready for customers" : "Setup incomplete"}</h2>
+          </div>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${checkoutEnabled ? "bg-success/15 text-success" : "bg-warning/15 text-warning"}`}>{loading ? "Checking" : checkoutEnabled ? "Enabled" : "Disabled"}</span>
+        </div>
         <p className="mt-2 text-sm text-foreground-secondary">
-          Live checkout requires an enabled payment method and one fulfillment method.
+          {checkoutEnabled ? `Customers can place orders using the enabled payment and delivery options below. DOKU is in ${activeEnvironment === "production" ? "Live" : "Test"} mode.` : "Checkout activates when both a payment method and a delivery or pickup option are enabled."}
         </p>
+        {!loading ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <a href="#payment-methods" className="rounded-lg border border-border bg-background p-3 text-sm hover:bg-surface-hover"><span className="font-medium">{activePayment ? "✓" : "1."} Payment method</span><span className="mt-1 block text-foreground-secondary">{activePayment ? "At least one is active" : "Enable DOKU Checkout or add a bank account"}</span></a>
+          <a href="#fulfillment" className="rounded-lg border border-border bg-background p-3 text-sm hover:bg-surface-hover"><span className="font-medium">{activeFulfillment ? "✓" : "2."} Delivery or pickup</span><span className="mt-1 block text-foreground-secondary">{activeFulfillment ? "At least one is active" : "Choose shipping, free shipping, or pickup"}</span></a>
+        </div> : null}
+        {statusMismatch ? <div className="mt-3 flex flex-wrap items-center gap-3"><p className="text-xs text-warning">Saved checkout status differs from the current setup.</p><Button type="button" size="sm" variant="outline" onClick={() => void refreshCheckoutStatus()}>Refresh status</Button></div> : null}
         {message ? <p className="mt-3 text-sm text-success">{message}</p> : null}
         {error ? <p className="mt-3 text-sm text-error">{error}</p> : null}
       </div>
 
-      <section className="space-y-4">
+      <section className="rounded-xl border border-border bg-background p-5 space-y-4">
         <div>
-          <h3 className="text-base font-medium">DOKU Checkout mode</h3>
+          <h3 className="text-lg font-semibold">1. DOKU mode</h3>
           <p className="mt-1 text-sm text-foreground-secondary">
-            Active: {activeEnvironment === "production" ? "Live / Production" : "Test / Sandbox"}. Credential tiap mode terpisah dan secret tersimpan terenkripsi.
+            {activeEnvironment === "production" ? "Live mode: real customer payments." : "Test mode: sandbox payments only. Live mode is not required to test checkout."} Credentials are separate for each mode.
           </p>
-          {notificationURL ? (
-            <p className="mt-2 break-all text-sm text-foreground-secondary">
-              Set this Notification URL in DOKU Back Office for each active payment channel: <span className="font-medium text-foreground">{notificationURL}</span>. The callback URL only redirects customers and does not update payment status.
-            </p>
-          ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant={activeEnvironment === "sandbox" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("sandbox")} disabled={activeEnvironment === "sandbox"}>Use Test mode</Button>
-          <Button type="button" variant={activeEnvironment === "production" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("production")} disabled={activeEnvironment === "production" || !dokuStatuses.production?.checkout_configured}>Use Live mode</Button>
+          <Button type="button" variant={activeEnvironment === "sandbox" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("sandbox")} disabled={activeEnvironment === "sandbox"}>Test / Sandbox {activeEnvironment === "sandbox" ? "✓" : ""}</Button>
+          <Button type="button" variant={activeEnvironment === "production" ? "primary" : "outline"} onClick={() => void switchDokuEnvironment("production")} disabled={activeEnvironment === "production" || !dokuStatuses.production?.checkout_configured}>Live / Production {activeEnvironment === "production" ? "✓" : ""}</Button>
         </div>
+        <p className="text-xs text-foreground-muted">Active Checkout credentials: {dokuStatuses[activeEnvironment]?.checkout_configured ? "configured" : "missing"}. MCP credentials are separate and do not activate customer checkout.</p>
+        <details className="rounded-lg border border-border p-4" id="doku-credentials">
+          <summary className="cursor-pointer text-sm font-medium">Manage DOKU credentials and webhook</summary>
+          <div className="mt-4 space-y-4">
+          {notificationURL ? (
+            <p className="break-all text-sm text-foreground-secondary">
+              Notification URL for DOKU Back Office: <span className="font-medium text-foreground">{notificationURL}</span>. The callback URL only redirects customers and does not update payment status.
+            </p>
+          ) : null}
         <div className="space-y-2">
           <Label htmlFor="doku-credential-mode">Credentials to edit</Label>
           <select id="doku-credential-mode" value={credentialEnvironment} onChange={(e) => selectCredentialEnvironment(e.target.value as DokuEnvironment)} className="flex h-11 w-full max-w-xs rounded-md border border-border bg-background px-3 text-sm">
@@ -248,12 +279,14 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
           <div className="space-y-2"><Label htmlFor="doku-mcp-key">MCP API Key (optional)</Label><Input id="doku-mcp-key" type="password" autoComplete="new-password" value={dokuMcpApiKey} onChange={(e) => setDokuMcpApiKey(e.target.value)} placeholder={doku?.mcp_configured ? "Masukkan ulang untuk mengganti" : ""} /></div>
           <Button type="submit" className="sm:col-span-2 sm:w-fit">Save {credentialEnvironment === "production" ? "Live" : "Test"} credentials</Button>
         </form>
+          </div>
+        </details>
       </section>
 
-      <section className="space-y-4">
+      <section id="payment-methods" className="scroll-mt-6 rounded-xl border border-border bg-background p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-medium">Payment methods</h3>
-          {dokuStatuses[activeEnvironment]?.checkout_configured && !methods.some((m) => m.method_type === "doku_checkout") ? (
+          <div><h3 className="text-lg font-semibold">2. Payment methods</h3><p className="mt-1 text-sm text-foreground-secondary">Customers see enabled methods during checkout.</p></div>
+          {dokuStatuses[activeEnvironment]?.checkout_configured && !dokuMethod ? (
             <Button type="button" variant="outline" onClick={() => void addDokuCheckout()}>
               Enable DOKU Checkout
             </Button>
@@ -261,12 +294,12 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         </div>
         <ul className="space-y-2 text-sm">
           {methods.map((m) => (
-            <li key={m.id} className="rounded-md border border-border px-3 py-2">
-              <span className="font-medium">
+            <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+              <div><span className="font-medium">
                 {m.method_type === "doku_checkout" ? "DOKU Checkout" : `${m.bank_name} · ${m.account_number}`}
               </span>
-              <span className="mt-1 block text-foreground-secondary">{m.account_holder}</span>
-              {!m.is_enabled ? <span className="text-xs text-warning">Disabled</span> : null}
+              <span className="mt-1 block text-foreground-secondary">{m.method_type === "doku_checkout" ? `${activeEnvironment === "production" ? "Live" : "Test"} mode` : m.account_holder}</span></div>
+              <Button type="button" size="sm" variant={m.is_enabled ? "outline" : "primary"} onClick={() => void toggleMethod(m)}>{m.is_enabled ? "Disable" : "Enable"}</Button>
             </li>
           ))}
           {methods.length === 0 ? (
@@ -298,8 +331,8 @@ export function CommerceSettings({ storeId }: { storeId: string }) {
         </form>
       </section>
 
-      <form onSubmit={saveFulfillment} className="space-y-4">
-        <h3 className="text-base font-medium">Fulfillment</h3>
+      <form id="fulfillment" onSubmit={saveFulfillment} className="scroll-mt-6 rounded-xl border border-border bg-background p-5 space-y-4">
+        <div><h3 className="text-lg font-semibold">3. Delivery & pickup</h3><p className="mt-1 text-sm text-foreground-secondary">Select at least one option to activate checkout.</p></div>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

@@ -341,6 +341,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	mux.Handle("GET /api/v1/stores/{storeID}/doku-credentials", storePerm(rbac.PermStoresSettings, commerceH.GetDOKUCredentials))
 	mux.Handle("PUT /api/v1/stores/{storeID}/doku-credentials", storePerm(rbac.PermStoresSettings, commerceH.PutDOKUCredentials))
 	mux.Handle("PATCH /api/v1/stores/{storeID}/doku-environment", storePerm(rbac.PermStoresSettings, commerceH.SetDOKUEnvironment))
+	mux.Handle("POST /api/v1/stores/{storeID}/checkout-status/refresh", storePerm(rbac.PermStoresSettings, commerceH.RefreshCheckoutStatus))
 	mux.Handle("GET /api/v1/stores/{storeID}/fulfillment", storePerm(rbac.PermStoresSettings, commerceH.GetFulfillment))
 	mux.Handle("PATCH /api/v1/stores/{storeID}/fulfillment", storePerm(rbac.PermStoresSettings, commerceH.PatchFulfillment))
 	mux.Handle("GET /api/v1/stores/{storeID}/orders", storePerm(rbac.PermOrdersRead, commerceH.ListOrders))

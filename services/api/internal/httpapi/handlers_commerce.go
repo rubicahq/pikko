@@ -251,6 +251,15 @@ func (h *CommerceHandlers) PatchFulfillment(w http.ResponseWriter, r *http.Reque
 
 // --- Merchant orders ---
 
+func (h *CommerceHandlers) RefreshCheckoutStatus(w http.ResponseWriter, r *http.Request) {
+	enabled, err := h.Commerce.RefreshCheckoutStatus(r.Context(), StoreID(r))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"checkout_enabled": enabled})
+}
+
 func (h *CommerceHandlers) ListOrders(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
