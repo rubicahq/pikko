@@ -138,7 +138,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	waH := &WhatsAppHandlers{WA: waSvc}
 
 	connieSvc := &connie.Service{
-		Cfg: d.Cfg, Logger: d.Logger,
+		DB: d.DB, Cfg: d.Cfg, Logger: d.Logger,
 		Stores: storeSvc, Catalog: catalogSvc, Catalogs: catalogDocSvc,
 		Campaigns: campaignSvc, Commerce: commerceSvc, Storefront: storefrontSvc,
 		Analytics: analyticsSvc, Notifications: notifSvc, Team: teamSvc, Ent: entSvc,
@@ -459,6 +459,8 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	mux.Handle("GET /api/v1/stores/{storeID}/connie/tools", storePerm(rbac.PermStoresRead, connieH.ListTools))
 	mux.Handle("POST /api/v1/stores/{storeID}/connie/tools/call", storePerm(rbac.PermStoresRead, connieH.CallTool))
 	mux.Handle("POST /api/v1/stores/{storeID}/connie/chat", storePerm(rbac.PermStoresRead, connieH.Chat))
+	mux.Handle("GET /api/v1/stores/{storeID}/connie/conversations", storePerm(rbac.PermStoresRead, connieH.ListConversations))
+	mux.Handle("GET /api/v1/stores/{storeID}/connie/conversations/{conversationID}", storePerm(rbac.PermStoresRead, connieH.GetConversation))
 
 	// Public storefront + assets (published only)
 	mux.HandleFunc("GET /api/v1/public/stores/{slug}", p2.PublicStore)
