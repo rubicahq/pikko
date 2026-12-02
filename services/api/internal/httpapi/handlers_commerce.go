@@ -471,12 +471,12 @@ func (h *CommerceHandlers) DOKUVABanks(w http.ResponseWriter, r *http.Request) {
 		h.mapErr(w, r, err)
 		return
 	}
-	banks, err := h.Commerce.AvailableDOKUVABanks(r.Context(), r.PathValue("slug"))
+	banks, reason, err := h.Commerce.AvailableDOKUVABanks(r.Context(), r.PathValue("slug"))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"banks": banks})
+	writeJSON(w, http.StatusOK, map[string]any{"banks": banks, "reason": reason})
 }
 
 func (h *CommerceHandlers) TrackingGet(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,7 @@ jobs:
           cat /tmp/va-banks.json
           echo
           banks=$(python3 -c 'import json; print(",".join(json.load(open("/tmp/va-banks.json")).get("banks", [])) or "none")')
-          echo "::warning title=Rick Store VA availability::banks=$banks"
+          reason=$(python3 -c 'import json; print(json.load(open("/tmp/va-banks.json")).get("reason", "unknown"))')
+          echo "::warning title=Rick Store VA availability::banks=$banks reason=$reason"
           test "$status" = '200'
           python3 -m json.tool /tmp/va-banks.json >/dev/null
