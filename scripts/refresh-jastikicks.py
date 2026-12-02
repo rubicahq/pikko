@@ -42,7 +42,7 @@ def sql(query):
         input=query, text=True, capture_output=True, check=False,
     )
     if proc.returncode:
-        raise RuntimeError("Database query failed: " + proc.stderr.strip()[:500])
+        raise RuntimeError("Database query failed in " + query[:180] + ": " + proc.stderr.strip()[:500])
     return [line for line in proc.stdout.splitlines() if line and not line.startswith(("INSERT ", "UPDATE "))]
 
 
