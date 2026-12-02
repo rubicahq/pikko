@@ -71,6 +71,28 @@ func TestDOKUMCPRequestMaintainsSession(t *testing.T) {
 	}
 }
 
+func TestDOKUMCPListsAllPages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Params struct {
+				Cursor string `json:"cursor"`
+			} `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		if request.Params.Cursor == "" {
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"get_merchant_payment_methods"}],"nextCursor":"page-2"}}`))
+		} else {
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"generate_payment_virtual_account"}]}}`))
+		}
+	}))
+	defer server.Close()
+	c := &dokuMCP{endpoint: server.URL, clientID: "merchant", key: "secret", client: &http.Client{Timeout: time.Second}}
+	tools, err := c.listTools(context.Background())
+	if err != nil || len(tools) != 2 || tools[1].Name != "generate_payment_virtual_account" {
+		t.Fatalf("tools=%v err=%v", tools, err)
+	}
+}
+
 func TestDOKUVAResultRejectsMissingNumber(t *testing.T) {
 	if got := dokuVAResult(json.RawMessage(`{"content":[{"type":"text","text":"{\"virtual_account_number\":\"1234567890123456\"}"}]}`)); got != "1234567890123456" {
 		t.Fatalf("got %q", got)
