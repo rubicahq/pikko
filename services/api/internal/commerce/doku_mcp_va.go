@@ -31,6 +31,12 @@ func DOKUVAErrorCode(err error) string {
 	}
 	message := err.Error()
 	switch {
+	case strings.Contains(message, "DOKU sandbox temporarily unavailable"):
+		return "doku_va_sandbox_unavailable"
+	case strings.Contains(message, "DOKU tool returned an error"):
+		return "doku_va_tool_error"
+	case strings.Contains(message, "shape="):
+		return "doku_va_number_missing_shape_" + strings.TrimPrefix(message[strings.Index(message, "shape="):], "shape=")
 	case strings.Contains(message, "MCP status "):
 		return "doku_va_provider_http_error"
 	case strings.Contains(message, "MCP tool failed"):
@@ -369,7 +375,7 @@ func dokuVAResult(raw json.RawMessage) string {
 			if x["isError"] == true {
 				return ""
 			}
-			for _, key := range []string{"virtual_account_number", "virtualAccountNumber", "va_number", "vaNumber", "payment_code", "paymentCode"} {
+			for _, key := range []string{"virtual_account_number", "virtualAccountNumber", "virtualAccountNo", "virtual_account_no", "va_number", "vaNumber", "payment_code", "paymentCode"} {
 				if s, ok := x[key].(string); ok && s != "" {
 					return s
 				}
@@ -396,6 +402,54 @@ func dokuVAResult(raw json.RawMessage) string {
 	return walk(root)
 }
 
+func dokuVAMissingReason(raw json.RawMessage) string {
+	if bytes.Contains(bytes.ToLower(raw), []byte("temporarily unavailable")) {
+		return "DOKU sandbox temporarily unavailable"
+	}
+	if bytes.Contains(raw, []byte(`"isError":true`)) {
+		return "DOKU tool returned an error"
+	}
+	var root any
+	if json.Unmarshal(raw, &root) != nil {
+		return "shape=invalid_json"
+	}
+	keys := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				if len(k) <= 32 && strings.Trim(k, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == "" {
+					keys[k] = true
+				}
+				walk(child)
+			}
+		case []any:
+			for _, child := range x {
+				walk(child)
+			}
+		case string:
+			var parsed any
+			if json.Unmarshal([]byte(x), &parsed) == nil {
+				walk(parsed)
+			}
+		}
+	}
+	walk(root)
+	var names []string
+	for key := range keys {
+		names = append(names, key)
+	}
+	sort.Strings(names)
+	if len(names) > 8 {
+		names = names[:8]
+	}
+	if len(names) == 0 {
+		return "shape=empty"
+	}
+	return "shape=" + strings.Join(names, "_")
+}
+
 func (s *Service) CreateDOKUVirtualAccount(ctx context.Context, order *Order, payment *Payment, bank string) (*DOKUVirtualAccount, error) {
 	if order == nil || payment == nil || payment.MethodType != MethodTypeDOKUCheckout || bank != "BCA" {
 		return nil, ErrInvalidInput
@@ -420,7 +474,7 @@ func (s *Service) CreateDOKUVirtualAccount(ctx context.Context, order *Order, pa
 	}
 	number := dokuVAResult(result)
 	if len(number) < 10 || len(number) > 23 || strings.Trim(number, "0123456789") != "" {
-		return nil, fmt.Errorf("%w: DOKU did not return a VA number", ErrDOKUUnavailable)
+		return nil, fmt.Errorf("%w: DOKU did not return a VA number: %s", ErrDOKUUnavailable, dokuVAMissingReason(result))
 	}
 	invoice := "DOKU-" + order.ID.String()
 	tx, err := s.DB.Begin(ctx)
