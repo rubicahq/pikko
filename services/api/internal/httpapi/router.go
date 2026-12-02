@@ -144,6 +144,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 		Analytics: analyticsSvc, Notifications: notifSvc, Team: teamSvc, Ent: entSvc,
 	}
 	connieH := &ConnieHandlers{Connie: connieSvc}
+	publicConnieH := &PublicConnieHandlers{Storefront: storefrontSvc, Catalog: catalogSvc, Commerce: commerceSvc, Cfg: d.Cfg}
 
 	authMW := &AuthMiddleware{Auth: authSvc, Cfg: d.Cfg}
 	storeMW := &StoreAuthMiddleware{Stores: storeSvc}
@@ -463,6 +464,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	mux.Handle("GET /api/v1/stores/{storeID}/connie/conversations/{conversationID}", storePerm(rbac.PermStoresRead, connieH.GetConversation))
 
 	// Public storefront + assets (published only)
+	mux.HandleFunc("POST /api/v1/public/stores/{slug}/connie/chat", publicConnieH.Chat)
 	mux.HandleFunc("GET /api/v1/public/stores/{slug}", p2.PublicStore)
 	mux.HandleFunc("GET /api/v1/public/stores/{slug}/products", p2.PublicProducts)
 	mux.HandleFunc("GET /api/v1/public/stores/{slug}/products/{productSlug}", p2.PublicProduct)
