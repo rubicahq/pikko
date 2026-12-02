@@ -150,3 +150,13 @@ func TestDOKUVAResultRejectsMissingNumber(t *testing.T) {
 		t.Fatalf("missing VA returned %q", got)
 	}
 }
+
+func TestDOKUVAReadsSNAPAccountNumber(t *testing.T) {
+	response := json.RawMessage(`{"content":[{"type":"text","text":"{\"virtualAccountData\":{\"virtualAccountNo\":\"1234567890123456\"}}"}]}`)
+	if got := dokuVAResult(response); got != "1234567890123456" {
+		t.Fatalf("got %q", got)
+	}
+	if code := DOKUVAErrorCode(errors.New("doku checkout unavailable: DOKU did not return a VA number: DOKU sandbox temporarily unavailable")); code != "doku_va_sandbox_unavailable" {
+		t.Fatal(code)
+	}
+}
