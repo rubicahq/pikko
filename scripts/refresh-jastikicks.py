@@ -42,7 +42,7 @@ def sql(query):
         input=query, text=True, capture_output=True, check=False,
     )
     if proc.returncode:
-        raise RuntimeError("Database query failed in " + query[:180] + ": " + proc.stderr.strip()[:500])
+        raise RuntimeError("Database query failed in " + query + ": " + proc.stderr.strip()[:2000])
     return [line for line in proc.stdout.splitlines() if line and not line.startswith(("INSERT ", "UPDATE "))]
 
 
@@ -131,7 +131,7 @@ def main():
 
     product_ids = []
     for name, slug, brand, price, image_name, sku in PRODUCTS:
-        description = (f"Jastip Jepang • {brand} {name}. Pilih ukuran dalam cm. "
+        description = (f"Jastip Jepang • {name}. Pilih ukuran dalam cm. "
                        "Ketersediaan dan detail barang dikonfirmasi sebelum pembelian. "
                        "Foto ilustrasi AI, bukan foto resmi produk. Harga simulasi katalog demo.")
         sql("INSERT INTO products (store_id,name,slug,description,sku,brand,base_price_idr,"
