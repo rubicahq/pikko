@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Input } from "@/components/ui/input";
+import { ListPagination, MERCHANT_PAGE_SIZE, parseListPage } from "@/components/ui/list-pagination";
 import {
   Table,
   TableBody,
@@ -32,18 +33,24 @@ export default async function CustomersPage({
   searchParams,
 }: {
   params: Promise<{ storeId: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; page?: string }>;
 }) {
   const { storeId } = await params;
-  const { q } = await searchParams;
+  const { q, page: pageParam } = await searchParams;
+  const page = parseListPage(pageParam);
   const session = await getSession();
   if (!session) redirect(urls.auth());
 
-  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  const qs = new URLSearchParams({ limit: String(MERCHANT_PAGE_SIZE), offset: String((page - 1) * MERCHANT_PAGE_SIZE) });
+  if (q) qs.set("q", q);
   const data = await serverFetch<{ customers: CustomerRow[]; total: number }>(
-    `/api/v1/stores/${storeId}/customers${qs}`,
+    `/api/v1/stores/${storeId}/customers?${qs}`,
   );
   const customers = data?.customers || [];
+  const customerHref = (next: number) => `${urls.storeCustomers(storeId)}?${new URLSearchParams({ ...(q ? { q } : {}), page: String(next) })}`;
+  if (data && data.total > 0 && page > Math.ceil(data.total / MERCHANT_PAGE_SIZE)) {
+    redirect(customerHref(Math.ceil(data.total / MERCHANT_PAGE_SIZE)));
+  }
 
   return (
     <div className="mx-auto max-w-dashboard space-y-8">
@@ -65,13 +72,13 @@ export default async function CustomersPage({
         </form>
       </FilterBar>
 
-      {customers.length === 0 ? (
+      {customers.length === 0 && !data?.total ? (
         <EmptyState
           title="No customers yet"
           description="Add a customer above, or they appear automatically when orders are placed."
         />
       ) : (
-        <Table stickyHeader>
+        <div className="space-y-4"><Table stickyHeader>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead sticky>Customer</TableHead>
@@ -119,6 +126,8 @@ export default async function CustomersPage({
             ))}
           </TableBody>
         </Table>
+        <ListPagination page={page} total={data?.total || 0} href={customerHref} />
+        </div>
       )}
     </div>
   );

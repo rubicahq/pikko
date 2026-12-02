@@ -6,6 +6,7 @@ import { urls } from "@/lib/urls";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { ListPagination, MERCHANT_PAGE_SIZE, parseListPage } from "@/components/ui/list-pagination";
 import {
   Table,
   TableBody,
@@ -28,17 +29,24 @@ type OrderRow = {
 
 export default async function OrdersPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ storeId: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const { storeId } = await params;
+  const { page: pageParam } = await searchParams;
+  const page = parseListPage(pageParam);
   const session = await getSession();
   if (!session) redirect(urls.auth());
 
   const data = await serverFetch<{ orders: OrderRow[]; total: number }>(
-    `/api/v1/stores/${storeId}/orders`,
+    `/api/v1/stores/${storeId}/orders?limit=${MERCHANT_PAGE_SIZE}&offset=${(page - 1) * MERCHANT_PAGE_SIZE}`,
   );
   const orders = data?.orders || [];
+  if (data && data.total > 0 && page > Math.ceil(data.total / MERCHANT_PAGE_SIZE)) {
+    redirect(`${urls.storeOrders(storeId)}?page=${Math.ceil(data.total / MERCHANT_PAGE_SIZE)}`);
+  }
 
   return (
     <div className="mx-auto max-w-dashboard space-y-8">
@@ -63,7 +71,7 @@ export default async function OrdersPage({
         }
       />
 
-      {orders.length === 0 ? (
+      {orders.length === 0 && !data?.total ? (
         <EmptyState
           title="No orders yet"
           description="Share your storefront or create an order manually."
@@ -77,7 +85,7 @@ export default async function OrdersPage({
           }
         />
       ) : (
-        <Table stickyHeader>
+        <div className="space-y-4"><Table stickyHeader>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead sticky>Order</TableHead>
@@ -114,6 +122,8 @@ export default async function OrdersPage({
             ))}
           </TableBody>
         </Table>
+        <ListPagination page={page} total={data?.total || 0} href={(next) => `${urls.storeOrders(storeId)}?page=${next}`} />
+        </div>
       )}
     </div>
   );

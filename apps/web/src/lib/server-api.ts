@@ -90,8 +90,16 @@ export async function getStorefront(
 export async function getProducts(
   storeId: string,
   query = "",
+  page?: number,
+  pageSize = 25,
 ): Promise<{ products: Product[]; total: number }> {
-  const q = query ? `?q=${encodeURIComponent(query)}` : "";
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (page) {
+    params.set("limit", String(pageSize));
+    params.set("offset", String((page - 1) * pageSize));
+  }
+  const q = params.size ? `?${params}` : "";
   const data = await serverFetch<{ products: Product[]; total: number }>(
     `/api/v1/stores/${storeId}/products${q}`,
   );
