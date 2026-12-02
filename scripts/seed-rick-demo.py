@@ -61,10 +61,12 @@ def main():
     )
     if environment != "sandbox" or credential_count != "1":
         raise RuntimeError("Refusing seed: DOKU Sandbox is not active and configured")
+    print("Checking DOKU payment method", flush=True)
     payment_id = one(
         "SELECT id FROM store_payment_methods WHERE store_id=" + literal(store_id)
         + " AND method_type='doku_checkout' AND is_enabled=true ORDER BY display_order,id LIMIT 1;"
     )[0]
+    print("Checking fulfillment settings", flush=True)
     pickup, free_shipping, shipping = one(
         "SELECT pickup_enabled,free_shipping_enabled,shipping_enabled "
         "FROM store_fulfillment_settings WHERE store_id=" + literal(store_id) + ";"
