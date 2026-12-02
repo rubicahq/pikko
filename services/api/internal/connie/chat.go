@@ -40,6 +40,24 @@ func (s *Service) Chat(ctx context.Context, cc CallContext, req ChatRequest) (*C
 	if len(msgs) == 0 {
 		return nil, ErrInvalidArgs
 	}
+	// An invoice number is already recorded in Pikko. Answer this exact lookup
+	// deterministically even when an AI model is configured.
+	if last := msgs[len(msgs)-1]; last.Role == "user" {
+		if name, args := matchInvoiceQuestion(last.Content); name != "" {
+			res := s.Call(ctx, cc, CallRequest{Name: name, Arguments: args})
+			answer := "Saya belum bisa menemukan invoice DOKU untuk order tersebut."
+			if res.OK {
+				if info, ok := res.Result.(dokuInvoiceInfo); ok {
+					if info.InvoiceNumber != "" {
+						answer = fmt.Sprintf("Nomor invoice DOKU untuk order %s adalah %s (%s).", info.OrderNumber, info.InvoiceNumber, info.Environment)
+					} else {
+						answer = fmt.Sprintf("Order %s belum memiliki nomor invoice DOKU.", info.OrderNumber)
+					}
+				}
+			}
+			return &ChatResponse{Message: ChatMessage{Role: "assistant", Content: answer}, ToolResults: []CallResult{res}, ToolsUsed: []string{name}, AIConfigured: s.AIConfigured(), Mode: "lookup"}, nil
+		}
+	}
 	if s.AIConfigured() {
 		return s.chatWithAI(ctx, cc, msgs)
 	}
@@ -97,6 +115,9 @@ func (s *Service) chatHeuristic(ctx context.Context, cc CallContext, msgs []Chat
 
 func matchHeuristicTool(q string) (string, json.RawMessage) {
 	empty := json.RawMessage(`{}`)
+	if name, args := matchInvoiceQuestion(q); name != "" {
+		return name, args
+	}
 	switch {
 	case (strings.Contains(q, "doku") || strings.Contains(q, "cek pembayaran")) && (strings.Contains(q, "order") || strings.Contains(q, "pesanan")):
 		identifier := regexp.MustCompile(`(?i)\b(?:PK-[A-Z0-9-]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b`).FindString(q)
@@ -155,6 +176,21 @@ func matchHeuristicTool(q string) (string, json.RawMessage) {
 	default:
 		return "", nil
 	}
+}
+
+var orderIdentifierPattern = regexp.MustCompile(`(?i)\b(?:PK-[A-Z0-9-]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b`)
+
+func matchInvoiceQuestion(question string) (string, json.RawMessage) {
+	q := strings.ToLower(question)
+	if !strings.Contains(q, "invoice") || (!strings.Contains(q, "doku") && !strings.Contains(q, "order") && !strings.Contains(q, "pesanan")) {
+		return "", nil
+	}
+	identifier := orderIdentifierPattern.FindString(question)
+	if identifier == "" {
+		return "", nil
+	}
+	args, _ := json.Marshal(map[string]string{"order_identifier": identifier})
+	return "get_doku_invoice", args
 }
 
 func summarizeToolResult(name string, res CallResult) string {

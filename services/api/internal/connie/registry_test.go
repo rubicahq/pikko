@@ -7,11 +7,11 @@ import (
 	"github.com/rubicahq/pikko/services/api/internal/rbac"
 )
 
-func TestTop32ToolsRegistered(t *testing.T) {
+func TestPrimaryToolsRegistered(t *testing.T) {
 	s := &Service{}
 	tools := s.buildTools()
-	if len(tools) != 32 {
-		t.Fatalf("want 32 primary tools, got %d", len(tools))
+	if len(tools) != 33 {
+		t.Fatalf("want 33 primary tools, got %d", len(tools))
 	}
 	seen := map[string]struct{}{}
 	for _, tool := range tools {
@@ -43,7 +43,7 @@ func TestTop32ToolsRegistered(t *testing.T) {
 		seen[tool.Name] = struct{}{}
 	}
 	required := []string{
-		"get_store", "list_orders", "get_order", "create_doku_checkout_order", "list_products", "list_catalogs",
+		"get_store", "list_orders", "get_order", "create_doku_checkout_order", "get_doku_invoice", "list_products", "list_catalogs",
 		"list_customers", "create_customer", "list_campaigns", "get_subscription",
 		"get_storefront_status", "get_packing_queue", "get_finance_workspace",
 	}
@@ -57,8 +57,8 @@ func TestTop32ToolsRegistered(t *testing.T) {
 func TestListToolsFiltersByRole(t *testing.T) {
 	s := &Service{}
 	owner := s.ListTools(rbac.RoleOwner)
-	if len(owner) != 32 {
-		t.Fatalf("owner should see all 32, got %d", len(owner))
+	if len(owner) != 33 {
+		t.Fatalf("owner should see all 33, got %d", len(owner))
 	}
 	packing := s.ListTools(rbac.RolePacking)
 	names := map[string]bool{}
@@ -83,7 +83,11 @@ func TestListToolsFiltersByRole(t *testing.T) {
 }
 
 func TestMatchHeuristicTool(t *testing.T) {
-	name, _ := matchHeuristicTool("list pending orders")
+	name, args := matchHeuristicTool("sy nanya brp invoice number doku dari order PK-20261201-0001?")
+	if name != "get_doku_invoice" || string(args) != `{"order_identifier":"PK-20261201-0001"}` {
+		t.Fatalf("invoice lookup routed to %s with %s", name, args)
+	}
+	name, _ = matchHeuristicTool("list pending orders")
 	if name != "list_orders" {
 		t.Fatalf("got %s", name)
 	}

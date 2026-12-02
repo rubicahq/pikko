@@ -109,6 +109,12 @@ func (s *Service) buildTools() []ToolMeta {
 				"properties":           map[string]any{"order_identifier": propString("Pikko order number or UUID; never a DOKU invoice")},
 				"additionalProperties": false,
 			}), rbac.PermOrdersPayments, s.checkDOKUPayment),
+		s.tool("get_doku_invoice", "Get the DOKU invoice number recorded for a Pikko order number or UUID. Reads Pikko data; no provider inquiry.",
+			schema(map[string]any{
+				"type": "object", "required": []string{"order_identifier"},
+				"properties":           map[string]any{"order_identifier": propString("Pikko order number or UUID")},
+				"additionalProperties": false,
+			}), rbac.PermOrdersPayments, s.getDOKUInvoice),
 		s.tool("list_customers", "List customers. Optional name/phone/email query.",
 			schema(map[string]any{
 				"type": "object",
@@ -229,6 +235,42 @@ type dokuPaymentCheck struct {
 	Explanation  string `json:"explanation"`
 	InvoiceMatch bool   `json:"invoice_match"`
 	AmountMatch  bool   `json:"amount_match"`
+}
+
+type dokuInvoiceInfo struct {
+	OrderNumber   string `json:"order_number"`
+	InvoiceNumber string `json:"invoice_number,omitempty"`
+	Environment   string `json:"environment,omitempty"`
+	Explanation   string `json:"explanation,omitempty"`
+}
+
+func (s *Service) getDOKUInvoice(ctx context.Context, cc CallContext, args json.RawMessage) (any, error) {
+	in, err := decodeArgs[struct {
+		OrderIdentifier string `json:"order_identifier"`
+	}](args)
+	if err != nil || strings.TrimSpace(in.OrderIdentifier) == "" {
+		return nil, ErrInvalidArgs
+	}
+	order, err := s.Commerce.GetOrderByIdentifier(ctx, cc.StoreID, in.OrderIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	out := dokuInvoiceInfo{OrderNumber: order.OrderNumber}
+	attempt, err := s.Commerce.GetLatestPaymentAttempt(ctx, cc.StoreID, order.ID)
+	if errors.Is(err, commerce.ErrNotFound) {
+		out.Explanation = "Order ini belum memiliki invoice DOKU."
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(attempt.Provider, "doku") || attempt.ProviderInvoiceNumber == nil || strings.TrimSpace(*attempt.ProviderInvoiceNumber) == "" {
+		out.Explanation = "Order ini belum memiliki invoice DOKU."
+		return out, nil
+	}
+	out.InvoiceNumber = *attempt.ProviderInvoiceNumber
+	out.Environment = attempt.Environment
+	return out, nil
 }
 
 func (s *Service) checkDOKUPayment(ctx context.Context, cc CallContext, args json.RawMessage) (any, error) {
