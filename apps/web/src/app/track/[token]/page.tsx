@@ -34,6 +34,7 @@ type Tracking = {
   };
   payment?: {
     id: string;
+    method_type: string;
     status: string;
     bank_name_snapshot?: string | null;
     account_holder_snapshot?: string | null;
@@ -57,6 +58,7 @@ export default function TrackingPage() {
   const [tracking, setTracking] = useState<Tracking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [checkingPayment, setCheckingPayment] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -88,6 +90,18 @@ export default function TrackingPage() {
     } finally {
       setUploading(false);
     }
+  }
+
+  async function checkDOKUPayment() {
+    setCheckingPayment(true);
+    setMessage(null);
+    try {
+      const res = await apiFetch<{ tracking: Tracking }>(`/api/v1/public/tracking/${encodeURIComponent(token)}/refresh-doku`, { method: "POST" });
+      setTracking(res.tracking);
+      setMessage(res.tracking.order.payment_status === "paid" ? "Pembayaran berhasil dikonfirmasi oleh DOKU." : "DOKU belum mencatat pembayaran. Coba lagi beberapa saat setelah transfer.");
+    } catch {
+      setMessage("Status DOKU belum bisa diperiksa saat ini. Coba lagi nanti.");
+    } finally { setCheckingPayment(false); }
   }
 
   if (error) {
@@ -195,7 +209,7 @@ export default function TrackingPage() {
 
         {p ? (
           <section className="mt-6 rounded-[10px] border border-border bg-background p-5">
-            <h2 className="text-base font-medium">Bank transfer</h2>
+            <h2 className="text-base font-medium">{p.method_type === "doku_checkout" && p.account_number_snapshot ? "DOKU Virtual Account" : "Bank transfer"}</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-foreground-secondary">Bank</dt>
@@ -206,7 +220,7 @@ export default function TrackingPage() {
                 <dd>{p.account_holder_snapshot}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-foreground-secondary">Account number</dt>
+                <dt className="text-foreground-secondary">{p.method_type === "doku_checkout" && p.account_number_snapshot ? "Nomor Virtual Account" : "Account number"}</dt>
                 <dd className="font-medium tabular-nums">{p.account_number_snapshot}</dd>
               </div>
               <div className="flex justify-between gap-3">
@@ -219,6 +233,7 @@ export default function TrackingPage() {
             {p.instructions_snapshot ? (
               <p className="mt-3 text-sm text-foreground-secondary whitespace-pre-wrap">{p.instructions_snapshot}</p>
             ) : null}
+            {p.method_type === "doku_checkout" && p.account_number_snapshot && o.payment_status !== "paid" ? <button type="button" onClick={() => void checkDOKUPayment()} disabled={checkingPayment} className="mt-4 rounded-md border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{checkingPayment ? "Memeriksa DOKU…" : "Cek status pembayaran"}</button> : null}
             {o.payment_deadline_at ? (
               <p className="mt-3 text-xs text-foreground-muted">
                 Please transfer before{" "}

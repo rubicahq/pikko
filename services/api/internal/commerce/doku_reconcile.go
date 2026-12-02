@@ -44,6 +44,12 @@ func (s *Service) ReconcileDOKUPayment(ctx context.Context, storeID, orderID uui
 	if err != nil {
 		return nil, ErrDOKUUnavailable
 	}
+	if attempt.CheckoutURL == nil {
+		if err := s.reconcileDOKUViaMCP(ctx, order, attempt); err != nil {
+			return nil, err
+		}
+		return s.GetOrder(ctx, storeID, orderID)
+	}
 	target := "/orders/v1/status/" + url.PathEscape(*attempt.ProviderInvoiceNumber)
 	baseURL := s.Cfg.DOKUCheckoutBaseURL
 	if attempt.Environment == DOKUProduction {

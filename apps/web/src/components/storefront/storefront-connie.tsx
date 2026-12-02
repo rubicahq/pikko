@@ -18,12 +18,22 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [hasCart, setHasCart] = useState(false);
+  const [vaBanks, setVaBanks] = useState<string[]>([]);
 
   useEffect(() => {
     const sync = () => setHasCart(readCart(storeSlug).length > 0);
     sync();
     return onCartChanged(storeSlug, sync);
   }, [storeSlug]);
+
+  useEffect(() => {
+    if (!open || !hasCart) return;
+    let cancelled = false;
+    apiFetch<{ banks: string[] }>(`/api/v1/public/stores/${storeSlug}/checkout/doku-va/banks`)
+      .then((result) => { if (!cancelled) setVaBanks(result.banks || []); })
+      .catch(() => { if (!cancelled) setVaBanks([]); });
+    return () => { cancelled = true; };
+  }, [open, hasCart, storeSlug]);
 
   async function send(text = input) {
     const content = text.trim();
@@ -81,7 +91,10 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
             {busy ? <p className="text-sm text-foreground-secondary">Connie sedang mencari…</p> : null}
             {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
           </div>
-          {checkoutEnabled && hasCart ? <Link href={`/${storeSlug}/cart`} className="mx-4 mb-3 rounded-md bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background">Lihat keranjang & checkout</Link> : null}
+          {checkoutEnabled && hasCart ? <div className="mx-4 mb-3 space-y-2">
+            {vaBanks.length > 0 ? <div className="rounded-lg border border-border bg-surface p-3 text-sm"><p className="font-medium">Bayar lewat Virtual Account?</p><p className="mt-1 text-foreground-secondary">Pilih bank, lalu lengkapi data pesanan. Nomor VA dibuat langsung oleh DOKU setelah kamu konfirmasi.</p><div className="mt-3 flex flex-wrap gap-2">{vaBanks.map((bank) => <Link key={bank} href={`/${storeSlug}/checkout?payment=va&bank=${bank}`} className="rounded-md bg-foreground px-3 py-2 font-medium text-background">VA {bank}</Link>)}</div></div> : null}
+            <Link href={`/${storeSlug}/cart`} className="block rounded-md border border-border px-4 py-2.5 text-center text-sm font-medium">Lihat keranjang & checkout</Link>
+          </div> : null}
           <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex gap-2 border-t border-border p-4">
             <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={1500} placeholder="Tanya produk atau cara checkout…" aria-label="Message Connie" className="min-w-0 flex-1 rounded-md border border-border px-3 py-2 text-sm" />
             <button type="submit" disabled={busy || !input.trim()} aria-label="Send message" className="rounded-md bg-foreground px-3 text-background disabled:opacity-50"><Send className="h-4 w-4" /></button>

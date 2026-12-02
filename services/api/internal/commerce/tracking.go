@@ -47,6 +47,24 @@ func (s *Service) GetTracking(ctx context.Context, rawToken string) (*TrackingVi
 	return view, err
 }
 
+func (s *Service) RefreshTrackingDOKUPayment(ctx context.Context, rawToken string) (*TrackingView, error) {
+	view, orderID, storeID, err := s.resolveTracking(ctx, rawToken)
+	if err != nil {
+		return nil, err
+	}
+	if view.Order.PaymentStatus == PaymentPaid {
+		return view, nil
+	}
+	attempt, err := s.GetLatestPaymentAttempt(ctx, storeID, orderID)
+	if err != nil || attempt.Provider != "doku" || attempt.CheckoutURL != nil {
+		return nil, ErrNotFound
+	}
+	if _, err = s.ReconcileDOKUPayment(ctx, storeID, orderID); err != nil {
+		return nil, err
+	}
+	return s.buildTrackingView(ctx, storeID, orderID)
+}
+
 func (s *Service) buildTrackingView(ctx context.Context, storeID, orderID uuid.UUID) (*TrackingView, error) {
 	var storeName, storeSlug string
 	var primary *string

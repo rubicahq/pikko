@@ -318,7 +318,7 @@ func (s *Service) checkDOKUPayment(ctx context.Context, cc CallContext, args jso
 	if client == nil {
 		endpoint := s.Cfg.DOKUMCPEndpoint
 		if credentials.Environment == commerce.DOKUProduction {
-			endpoint = "https://api.doku.com/doku-mcp-server/mcp"
+			endpoint = "https://mcp.doku.com/mcp"
 		}
 		client = &DOKUMCPClient{Endpoint: endpoint, ClientID: credentials.MCPClientID, APIKey: credentials.MCPAPIKey, Timeout: s.Cfg.DOKUMCPTimeout}
 	}

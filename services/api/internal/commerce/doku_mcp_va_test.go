@@ -1,0 +1,84 @@
+package commerce
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestDOKUVAArgumentsUseServerOrder(t *testing.T) {
+	var tool dokuMCPTool
+	tool.Name = "generate_payment_virtual_account"
+	tool.InputSchema.Properties = map[string]struct {
+		Type string   `json:"type"`
+		Enum []string `json:"enum"`
+	}{"invoice_number": {}, "amount": {}, "bank_code": {Enum: []string{"BCA", "BNI"}}, "customer_email": {}}
+	tool.InputSchema.Required = []string{"invoice_number", "amount", "bank_code"}
+	order := &Order{ID: uuid.New(), CustomerEmail: "buyer@example.com"}
+	payment := &Payment{AmountIDR: 2598000}
+	args, err := dokuVAArguments(&tool, order, payment, "BCA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args["invoice_number"] != "DOKU-"+order.ID.String() || args["amount"] != int64(2598000) || args["bank_code"] != "BCA" {
+		t.Fatalf("unexpected args: %#v", args)
+	}
+	if _, err = dokuVAArguments(&tool, order, payment, "BNI"); err == nil {
+		t.Fatal("unsupported bank accepted")
+	}
+	tool.InputSchema.Required = append(tool.InputSchema.Required, "unrecognized")
+	if _, err = dokuVAArguments(&tool, order, payment, "BCA"); err == nil {
+		t.Fatal("unknown required field accepted")
+	}
+}
+
+func TestDOKUMCPRequestMaintainsSession(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") == "" || r.Header.Get("Client-Id") != "merchant" {
+			t.Error("missing auth headers")
+		}
+		if calls > 1 && r.Header.Get("Mcp-Session-Id") != "session-1" {
+			t.Error("missing MCP session")
+		}
+		w.Header().Set("Mcp-Session-Id", "session-1")
+		w.Header().Set("Content-Type", "text/event-stream")
+		var request map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		if request["method"] == "tools/list" {
+			_, _ = w.Write([]byte("data: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[]}}\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n"))
+	}))
+	defer server.Close()
+	c := &dokuMCP{endpoint: server.URL, clientID: "merchant", key: "secret", client: &http.Client{Timeout: time.Second}}
+	if _, err := c.request(context.Background(), "initialize", map[string]any{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.request(context.Background(), "tools/list", map[string]any{}, 2); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || c.session != "session-1" {
+		t.Fatalf("calls=%d session=%q", calls, c.session)
+	}
+}
+
+func TestDOKUVAResultRejectsMissingNumber(t *testing.T) {
+	if got := dokuVAResult(json.RawMessage(`{"content":[{"type":"text","text":"{\"virtual_account_number\":\"1234567890123456\"}"}]}`)); got != "1234567890123456" {
+		t.Fatalf("got %q", got)
+	}
+	if got := dokuVAResult(json.RawMessage(`{"isError":true,"content":[{"text":"{\"virtual_account_number\":\"1234567890123456\"}"}]}`)); got != "" {
+		t.Fatalf("error returned VA %q", got)
+	}
+	if got := dokuVAResult(json.RawMessage(`{"content":[{"text":"pending"}]}`)); strings.TrimSpace(got) != "" {
+		t.Fatalf("missing VA returned %q", got)
+	}
+}

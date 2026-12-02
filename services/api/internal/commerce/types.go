@@ -141,6 +141,7 @@ type CheckoutSubmitInput struct {
 	ShippingAddress   *CheckoutAddress `json:"shipping_address,omitempty"`
 	CustomerNotes     *string          `json:"customer_notes,omitempty"`
 	PaymentMethodID   uuid.UUID        `json:"payment_method_id"`
+	DOKUVABank        string           `json:"doku_va_bank,omitempty"`
 	IdempotencyKey    string           `json:"idempotency_key"`
 	// ClientExpectedTotalIDR, when set, must match server total or ErrPriceChanged.
 	ClientExpectedTotalIDR *int64 `json:"client_expected_total_idr,omitempty"`

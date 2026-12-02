@@ -487,8 +487,10 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	// Phase 3: public checkout + tracking
 	mux.HandleFunc("POST /api/v1/public/stores/{slug}/checkout/preview", commerceH.CheckoutPreview)
 	mux.HandleFunc("POST /api/v1/public/stores/{slug}/checkout/submit", commerceH.CheckoutSubmit)
+	mux.HandleFunc("GET /api/v1/public/stores/{slug}/checkout/doku-va/banks", commerceH.DOKUVABanks)
 	mux.HandleFunc("POST /api/v1/webhooks/doku", commerceH.DOKUWebhook)
 	mux.HandleFunc("GET /api/v1/public/tracking/{token}", commerceH.TrackingGet)
+	mux.HandleFunc("POST /api/v1/public/tracking/{token}/refresh-doku", commerceH.TrackingRefreshDOKU)
 	mux.HandleFunc("POST /api/v1/public/tracking/{token}/evidence", commerceH.TrackingEvidenceUpload)
 	mux.HandleFunc("GET /api/v1/public/tracking/{token}/evidence/{evidenceID}/file", commerceH.TrackingEvidenceFile)
 
