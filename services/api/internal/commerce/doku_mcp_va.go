@@ -179,7 +179,7 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 	if err != nil {
 		return nil, "", err
 	}
-	c, tools, _, err := s.dokuVAClient(ctx, store.ID)
+	c, tools, environment, err := s.dokuVAClient(ctx, store.ID)
 	if err != nil {
 		return []string{}, "mcp_unavailable", nil
 	}
@@ -241,7 +241,7 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		return []string{}, "methods_unavailable", nil
 	}
 	if strings.Contains(strings.ToUpper(string(result)), "BCA") {
-		return []string{"BCA"}, "ready", nil
+		return []string{"BCA"}, "ready_" + environment, nil
 	}
 	return []string{}, "bca_not_active", nil
 }
