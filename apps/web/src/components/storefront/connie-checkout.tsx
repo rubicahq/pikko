@@ -33,7 +33,11 @@ export function ConnieCheckout({ storeSlug, onBack, onComplete }: {
   const [city, setCity] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<"name" | "email" | "fulfillment" | "address" | "review">("name");
   const submitKey = useRef<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [step, preview]);
 
   useEffect(() => {
     setCart(readCart(storeSlug));
@@ -98,31 +102,48 @@ export function ConnieCheckout({ storeSlug, onBack, onComplete }: {
   const f = preview?.fulfillment;
   const needsAddress = method === "shipping" || method === "free_shipping";
   const hasDOKU = preview?.payment_methods?.some((item) => item.method_type === "doku_checkout" && item.is_enabled);
+  const inputClass = "w-full rounded-md border border-border bg-background px-3 py-2.5 outline-none focus:border-foreground";
+  const bubbleClass = "mr-6 rounded-xl bg-surface p-3 leading-6";
+
+  function chooseFulfillment(value: string) {
+    if (value !== method) setPreview(null);
+    setMethod(value);
+    setStep(value === "shipping" || value === "free_shipping" ? "address" : "review");
+  }
 
   return <div className="space-y-4 text-sm">
     <button type="button" onClick={onBack} className="text-foreground-secondary hover:underline">← Kembali ke chat</button>
-    <div><h3 className="text-base font-semibold">Checkout bersama Connie</h3><p className="mt-1 text-foreground-secondary">Isi data pesanan. DOKU akan membuka pembayaran di halaman ini.</p></div>
+    <div className={bubbleClass}>Siap, aku bantu checkout pesananmu di sini. Data ini hanya dipakai untuk pesanan dan pembayaran.</div>
     {!lines.length ? <p>Keranjang kosong. <Link href={`/${storeSlug}`} className="underline">Lihat produk</Link></p> : null}
     {error ? <p role="alert" className="rounded-md bg-error/5 p-3 text-error">{error}</p> : null}
-    {lines.length > 0 && preview ? <form onSubmit={submit} className="space-y-4">
-      <div className="space-y-1 rounded-lg bg-surface p-3">{(preview.lines || []).map((line, index) => <p key={index}>{line.product_name} × {line.quantity}</p>)}<p className="border-t border-border pt-2 font-semibold">Total {formatIDR(preview.total_idr)}</p></div>
-      <label className="block space-y-1"><span>Nama lengkap</span><input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-      <label className="block space-y-1"><span>Email untuk pembayaran</span><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-      <label className="block space-y-1"><span>Nomor WhatsApp (opsional)</span><input value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-      <fieldset className="space-y-2"><legend className="font-medium">Pengiriman</legend>
-        {f?.shipping_enabled ? <label className="flex items-center gap-2"><input type="radio" name="connie-fulfillment" checked={method === "shipping"} onChange={() => setMethod("shipping")} />Kirim ({formatIDR(f.shipping_fee_idr)})</label> : null}
-        {f?.free_shipping_enabled ? <label className="flex items-center gap-2"><input type="radio" name="connie-fulfillment" checked={method === "free_shipping"} onChange={() => setMethod("free_shipping")} />Gratis ongkir</label> : null}
-        {f?.pickup_enabled ? <label className="flex items-center gap-2"><input type="radio" name="connie-fulfillment" checked={method === "pickup"} onChange={() => setMethod("pickup")} />Ambil di toko</label> : null}
-      </fieldset>
-      {needsAddress ? <div className="space-y-3">
-        <label className="block space-y-1"><span>Nama penerima</span><input value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder={name} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-        <label className="block space-y-1"><span>Alamat</span><input required value={line1} onChange={(event) => setLine1(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-        <label className="block space-y-1"><span>Kota</span><input required value={city} onChange={(event) => setCity(event.target.value)} className="w-full rounded-md border border-border bg-background px-3 py-2" /></label>
+    {lines.length > 0 && !preview ? <p className="text-foreground-secondary">Memeriksa pesanan…</p> : null}
+    {lines.length > 0 && preview ? <>
+      <div className="space-y-1 rounded-xl border border-border p-3">{(preview.lines || []).map((line, index) => <p key={index}>{line.product_name} × {line.quantity}</p>)}<p className="border-t border-border pt-2 font-semibold">Total {formatIDR(preview.total_idr)}</p></div>
+      {step !== "name" ? <p className="ml-8 rounded-xl bg-foreground p-3 text-background">{name}</p> : null}
+      {step === "name" ? <div className="space-y-2"><p className={bubbleClass}>Atas nama siapa pesanannya?</p><form onSubmit={(event) => { event.preventDefault(); setName(name.trim()); setStep("email"); }} className="flex gap-2"><input autoFocus required minLength={2} maxLength={100} autoComplete="name" aria-label="Nama lengkap" placeholder="Nama lengkap" value={name} onChange={(event) => setName(event.target.value)} className={inputClass} /><button type="submit" className="rounded-md bg-foreground px-3 text-background">Kirim</button></form></div> : null}
+      {step !== "name" && step !== "email" ? <p className="ml-8 rounded-xl bg-foreground p-3 text-background">{email}</p> : null}
+      {step === "email" ? <div className="space-y-2"><p className={bubbleClass}>Terima kasih, {name}. Email untuk bukti pesanan dan pembayaran DOKU?</p><form onSubmit={(event) => { event.preventDefault(); setEmail(email.trim()); setStep("fulfillment"); }} className="flex gap-2"><input autoFocus required type="email" maxLength={254} autoComplete="email" aria-label="Email untuk pembayaran" placeholder="nama@email.com" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} /><button type="submit" className="rounded-md bg-foreground px-3 text-background">Kirim</button></form></div> : null}
+      {step === "fulfillment" ? <div className="space-y-2"><p className={bubbleClass}>Mau pesanannya dikirim atau diambil di toko?</p><div className="flex flex-wrap gap-2">
+        {f?.shipping_enabled ? <button type="button" onClick={() => chooseFulfillment("shipping")} className="rounded-md border border-border px-3 py-2">Kirim · {formatIDR(f.shipping_fee_idr)}</button> : null}
+        {f?.free_shipping_enabled ? <button type="button" onClick={() => chooseFulfillment("free_shipping")} className="rounded-md border border-border px-3 py-2">Gratis ongkir</button> : null}
+        {f?.pickup_enabled ? <button type="button" onClick={() => chooseFulfillment("pickup")} className="rounded-md border border-border px-3 py-2">Ambil di toko</button> : null}
+      </div></div> : null}
+      {step === "address" ? <div className="space-y-2"><p className={bubbleClass}>Ke mana pesanan dikirim?</p><form onSubmit={(event) => { event.preventDefault(); setStep("review"); }} className="space-y-2">
+        <label className="block">Nama penerima (opsional)<input value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder={name} className={inputClass} /></label>
+        <label className="block">Alamat lengkap<input autoFocus required value={line1} onChange={(event) => setLine1(event.target.value)} className={inputClass} /></label>
+        <label className="block">Kota<input required value={city} onChange={(event) => setCity(event.target.value)} className={inputClass} /></label>
+        <label className="block">Nomor WhatsApp (opsional)<input type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className={inputClass} /></label>
+        <button type="submit" className="rounded-md bg-foreground px-4 py-2.5 font-medium text-background">Lanjut</button>
+      </form></div> : null}
+      {step === "review" ? <div className="space-y-3"><p className={bubbleClass}>Ini ringkasan pesananmu. Kalau sudah sesuai, lanjutkan pembayaran aman lewat DOKU di chat ini.</p><div className="rounded-xl border border-border p-3">
+        <p>{name} · {email}</p><p>{needsAddress ? `${line1}, ${city}` : "Ambil di toko"}</p><p className="mt-2 font-semibold">Total {formatIDR(preview.total_idr)}</p>
+      </div><div className="flex flex-wrap gap-3 text-xs"><button type="button" onClick={() => setStep("name")} className="underline">Ubah nama</button><button type="button" onClick={() => setStep("email")} className="underline">Ubah email</button><button type="button" onClick={() => setStep("fulfillment")} className="underline">Ubah pengiriman</button></div>
+        {!hasDOKU ? <p className="text-error">DOKU Checkout belum aktif untuk toko ini.</p> : null}
+        {!preview.minimum_ok ? <p className="text-error">{preview.minimum_message || "Minimum pembelian belum terpenuhi."}</p> : null}
+        <form onSubmit={submit}><button type="submit" disabled={busy || !preview.checkout_enabled || !preview.minimum_ok || !hasDOKU || !method} className="w-full rounded-md bg-foreground px-4 py-2.5 font-medium text-background disabled:opacity-50">{busy ? "Membuat pesanan…" : `Bayar ${formatIDR(preview.total_idr)} dengan DOKU`}</button></form>
       </div> : null}
-      {!hasDOKU ? <p>DOKU Checkout belum aktif untuk toko ini.</p> : null}
-      {!preview.minimum_ok ? <p className="text-error">{preview.minimum_message || "Minimum pembelian belum terpenuhi."}</p> : null}
-      <button type="submit" disabled={busy || !preview.checkout_enabled || !preview.minimum_ok || !hasDOKU || !method} className="w-full rounded-md bg-foreground px-4 py-2.5 font-medium text-background disabled:opacity-50">{busy ? "Membuat pesanan…" : `Bayar ${formatIDR(preview.total_idr)} dengan DOKU`}</button>
-    </form> : null}
+    </> : null}
     {cart.length > lines.length ? <p className="text-xs text-foreground-secondary">Keranjang lain tetap tersimpan dan bisa di-checkout terpisah.</p> : null}
+    <div ref={endRef} />
   </div>;
 }
