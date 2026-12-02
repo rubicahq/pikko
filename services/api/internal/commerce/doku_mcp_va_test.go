@@ -38,6 +38,13 @@ func TestDOKUVAArgumentsUseServerOrder(t *testing.T) {
 	}
 }
 
+func TestDOKUVARecognizesLiveAlias(t *testing.T) {
+	tools := []dokuMCPTool{{Name: "create_virtual_account_payment"}}
+	if got := dokuVATool(tools); got == nil || got.Name != "create_virtual_account_payment" {
+		t.Fatalf("alias not recognized: %#v", got)
+	}
+}
+
 func TestDOKUMCPRequestMaintainsSession(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
