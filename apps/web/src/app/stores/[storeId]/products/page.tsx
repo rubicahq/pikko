@@ -11,19 +11,27 @@ import { urls } from "@/lib/urls";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ProductsTable } from "@/components/catalog/products-table";
+import { ListPagination, MERCHANT_PAGE_SIZE, parseListPage } from "@/components/ui/list-pagination";
 
 
 export default async function ProductsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ storeId: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const { storeId } = await params;
+  const { page: pageParam } = await searchParams;
+  const page = parseListPage(pageParam);
   const session = await getSession();
   if (!session) redirect(urls.auth());
   const store = await getStore(storeId);
   if (!store) redirect(urls.stores());
-  const productPage = await getProducts(storeId);
+  const productPage = await getProducts(storeId, "", page, MERCHANT_PAGE_SIZE);
+  if (productPage.total > 0 && page > Math.ceil(productPage.total / MERCHANT_PAGE_SIZE)) {
+    redirect(`${urls.storeProducts(storeId)}?page=${Math.ceil(productPage.total / MERCHANT_PAGE_SIZE)}`);
+  }
   const products = productPage.products ?? [];
   const attributes = await getStoreAttributes(storeId);
 
@@ -44,7 +52,7 @@ export default async function ProductsPage({
         }
       />
 
-      {products.length === 0 ? (
+      {products.length === 0 && !productPage.total ? (
         <EmptyState
           title="No products yet"
           description="Add your first product to start selling."
@@ -55,7 +63,10 @@ export default async function ProductsPage({
           }
         />
       ) : (
-        <ProductsTable storeId={storeId} products={products} attributes={attributes} />
+        <div className="space-y-4">
+          <ProductsTable key={page} storeId={storeId} products={products} attributes={attributes} />
+          <ListPagination page={page} total={productPage.total} href={(next) => `${urls.storeProducts(storeId)}?page=${next}`} />
+        </div>
       )}
     </div>
   );
