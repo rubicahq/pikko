@@ -67,6 +67,9 @@ def main():
         + " AND method_type='doku_checkout' AND is_enabled=true ORDER BY display_order,id LIMIT 1;"
     )[0]
     print("Checking fulfillment settings", flush=True)
+    sql("INSERT INTO store_fulfillment_settings (store_id,pickup_enabled,pickup_instructions) "
+        "VALUES (" + literal(store_id) + ",true,'Demo jastip: ambil pesanan setelah barang tiba di Indonesia') "
+        "ON CONFLICT (store_id) DO NOTHING;")
     pickup, free_shipping, shipping = one(
         "SELECT pickup_enabled,free_shipping_enabled,shipping_enabled "
         "FROM store_fulfillment_settings WHERE store_id=" + literal(store_id) + ";"
