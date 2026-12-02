@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      retry_run_id:
+        description: "Optional prior sandbox smoke run ID to retry the same order"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -35,6 +40,6 @@ jobs:
       - name: Submit sandbox order and verify tracking
         if: ${{ inputs.create_sandbox_order == true }}
         env:
-          PIKKO_SMOKE_RUN_ID: ${{ github.run_id }}
+          PIKKO_SMOKE_RUN_ID: ${{ inputs.retry_run_id || github.run_id }}
         run: |
           python3 scripts/verify-rick-va-sandbox.py

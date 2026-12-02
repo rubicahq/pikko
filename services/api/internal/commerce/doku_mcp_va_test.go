@@ -3,6 +3,7 @@ package commerce
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,7 +63,7 @@ func TestDOKUVAArgumentsLiveFieldNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := args["toolRequest"].(map[string]any)
-	if request["amount"] != "25000" || request["trxId"] != "DOKU-"+order.ID.String() || request["virtualAccountName"] != "Demo Buyer" {
+	if request["amount"] != "25000.00" || request["trxId"] != "DOKU-"+order.ID.String() || request["channel"] != "BANK_TRANSFER_BCA" || request["virtualAccountName"] != "Demo Buyer" {
 		t.Fatalf("bad live args: %#v", request)
 	}
 }
@@ -71,6 +72,15 @@ func TestDOKUVARecognizesLiveAlias(t *testing.T) {
 	tools := []dokuMCPTool{{Name: "create_virtual_account_payment"}}
 	if got := dokuVATool(tools); got == nil || got.Name != "create_virtual_account_payment" {
 		t.Fatalf("alias not recognized: %#v", got)
+	}
+}
+
+func TestDOKUVAErrorCodeDoesNotExposeProviderDetails(t *testing.T) {
+	if got := DOKUVAErrorCode(errors.New("doku checkout unavailable: MCP status 400")); got != "doku_va_provider_http_error" {
+		t.Fatal(got)
+	}
+	if got := DOKUVAErrorCode(errors.New("doku checkout unavailable: DOKU did not return a VA number")); got != "doku_va_number_missing" {
+		t.Fatal(got)
 	}
 }
 
