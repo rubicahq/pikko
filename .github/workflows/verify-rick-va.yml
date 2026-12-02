@@ -1,0 +1,22 @@
+name: Verify Rick Store VA availability
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read public VA bank availability
+        run: |
+          set -euo pipefail
+          url='https://app.pikko.site/api/v1/public/stores/rick-store/checkout/doku-va/banks'
+          status=$(curl --silent --show-error --max-time 30 --output /tmp/va-banks.json --write-out '%{http_code}' "$url")
+          echo "HTTP status: $status"
+          cat /tmp/va-banks.json
+          echo
+          test "$status" = '200'
+          python3 -m json.tool /tmp/va-banks.json >/dev/null
