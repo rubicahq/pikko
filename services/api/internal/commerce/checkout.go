@@ -38,7 +38,7 @@ func (s *Service) loadPublicStore(ctx context.Context, slug string) (*publicStor
 		FROM stores s
 		LEFT JOIN store_memberships sm ON sm.store_id=s.id AND sm.role='owner' AND sm.status='active'
 		LEFT JOIN users u ON u.id=sm.user_id
-		WHERE s.slug=$1
+		WHERE s.slug=$1 OR s.id=(SELECT store_id FROM store_slug_aliases WHERE slug=$1)
 	`, slug).Scan(
 		&m.ID, &m.Name, &m.Slug, &m.Currency, &m.CheckoutEnabled,
 		&m.Published, &m.Archived, &m.OwnerEmail, &m.OwnerName,

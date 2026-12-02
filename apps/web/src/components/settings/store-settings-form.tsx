@@ -16,6 +16,7 @@ export function StoreSettingsForm({
 }) {
   const router = useRouter();
   const [name, setName] = useState(store.name);
+  const [slug, setSlug] = useState(store.slug);
   const [cfg, setCfg] = useState(storefront);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,10 +27,11 @@ export function StoreSettingsForm({
     setSaving(true);
     setError(null);
     try {
-      await apiFetch(`/api/v1/stores/${store.id}`, {
+      const updated = await apiFetch<{ store: Store }>(`/api/v1/stores/${store.id}`, {
         method: "PATCH",
-        body: { name },
+        body: { name, slug: slug.trim().toLowerCase() },
       });
+      setSlug(updated.store.slug);
       await apiFetch(`/api/v1/stores/${store.id}/storefront`, {
         method: "PATCH",
         body: {
@@ -38,7 +40,7 @@ export function StoreSettingsForm({
           whatsapp: cfg.whatsapp,
         },
       });
-      setMessage("Store identity saved to draft storefront.");
+      setMessage("Store identity saved. URL changes take effect immediately; branding changes stay in draft until published.");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save.");
@@ -85,8 +87,12 @@ export function StoreSettingsForm({
         <Input id="store-name" value={name} onChange={(e) => setName(e.target.value)} required />
       </div>
       <div className="space-y-2">
-        <Label>Storefront URL</Label>
-        <p className="text-sm text-foreground-secondary">{store.storefront_url}</p>
+        <Label htmlFor="store-slug">Storefront URL</Label>
+        <div className="flex items-center rounded-md border border-border bg-background focus-within:ring-2 focus-within:ring-primary">
+          <span className="shrink-0 pl-3 text-sm text-foreground-secondary">{(store.storefront_url || "").replace(/\/$/, "").replace(new RegExp(`/${store.slug}$`), "")}/</span>
+          <input id="store-slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} required minLength={3} maxLength={50} pattern="[a-z0-9]+(-[a-z0-9]+)*" className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm outline-none" />
+        </div>
+        <p className="text-xs text-foreground-muted">3–50 lowercase letters, numbers, and hyphens. Old URL redirects to the new storefront.</p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="description">Description</Label>
