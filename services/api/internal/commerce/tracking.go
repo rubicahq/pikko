@@ -56,7 +56,7 @@ func (s *Service) RefreshTrackingDOKUPayment(ctx context.Context, rawToken strin
 		return view, nil
 	}
 	attempt, err := s.GetLatestPaymentAttempt(ctx, storeID, orderID)
-	if err != nil || attempt.Provider != "doku" || attempt.CheckoutURL != nil {
+	if err != nil || attempt.Provider != "doku" {
 		return nil, ErrNotFound
 	}
 	if _, err = s.ReconcileDOKUPayment(ctx, storeID, orderID); err != nil {
