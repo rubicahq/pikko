@@ -8,7 +8,7 @@ on:
         required: true
         default: inspect
         type: choice
-        options: [inspect, seed]
+        options: [inspect, seed, refresh]
 
 permissions:
   contents: read
@@ -44,6 +44,13 @@ jobs:
           set -euo pipefail
           script=scripts/inspect-jastikicks.py
           if [[ "${{ inputs.mode }}" == "seed" ]]; then script=scripts/seed-rick-demo.py; fi
+          if [[ "${{ inputs.mode }}" == "refresh" ]]; then
+            script=scripts/refresh-jastikicks.py
+            scp -i ~/.ssh/deploy_key -P "$DEPLOY_SSH_PORT" \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o IdentitiesOnly=yes -o BatchMode=yes -r \
+              scripts/assets/jastikicks "${DEPLOY_SSH_USER}@${DEPLOY_SSH_HOST}:/tmp/jastikicks-assets-20261202"
+          fi
           ssh -i ~/.ssh/deploy_key -p "$DEPLOY_SSH_PORT" \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
