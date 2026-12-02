@@ -28,7 +28,7 @@ PRODUCTS = [
 
 def sql(query):
     proc = subprocess.run(
-        ["docker", "exec", "-i", "pikko-postgres", "sh", "-c",
+        ["sudo", "-n", "docker", "exec", "-i", "pikko-postgres", "sh", "-c",
          'psql -X -A -t -F "|" -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
         input=query, text=True, capture_output=True, check=False,
     )
