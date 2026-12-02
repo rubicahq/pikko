@@ -180,7 +180,14 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		return []string{}, "mcp_unavailable", nil
 	}
 	if dokuVATool(tools) == nil {
-		return []string{}, fmt.Sprintf("va_tool_missing_%d_tools", len(tools)), nil
+		var related []string
+		for _, tool := range tools {
+			name := strings.ToLower(tool.Name)
+			if strings.Contains(name, "virtual") || strings.Contains(name, "_va") {
+				related = append(related, tool.Name)
+			}
+		}
+		return []string{}, fmt.Sprintf("va_tool_missing_%d_tools_related_%s", len(tools), strings.Join(related, ",")), nil
 	}
 	if _, err := dokuVAArguments(dokuVATool(tools), &Order{ID: uuid.Nil}, &Payment{AmountIDR: 1}, "BCA"); err != nil {
 		return []string{}, "va_schema_unsupported", nil
