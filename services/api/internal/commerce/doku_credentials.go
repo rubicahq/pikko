@@ -80,6 +80,9 @@ func (s *Service) SetDOKUActiveEnvironment(ctx context.Context, storeID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
+	if err := s.refreshCheckoutEnabled(ctx, storeID); err != nil {
+		return nil, err
+	}
 	return s.GetDOKUCredentialStatusForEnvironment(ctx, storeID, environment)
 }
 
@@ -154,6 +157,9 @@ func (s *Service) UpsertDOKUCredentials(ctx context.Context, storeID uuid.UUID, 
 		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (store_id,environment) DO UPDATE SET checkout_client_id=EXCLUDED.checkout_client_id,
 		checkout_secret_ciphertext=EXCLUDED.checkout_secret_ciphertext,mcp_client_id=EXCLUDED.mcp_client_id,mcp_api_key_ciphertext=EXCLUDED.mcp_api_key_ciphertext,updated_at=now()`, storeID, in.CheckoutClientID, checkoutCipher, in.MCPClientID, mcpCipher, in.Environment)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.refreshCheckoutEnabled(ctx, storeID); err != nil {
 		return nil, err
 	}
 	return s.GetDOKUCredentialStatusForEnvironment(ctx, storeID, in.Environment)

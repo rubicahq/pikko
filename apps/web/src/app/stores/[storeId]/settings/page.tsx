@@ -24,11 +24,11 @@ export default async function StoreSettingsPage({
 
   if (tab === "payment") {
     return (
-      <div className="mx-auto max-w-reading space-y-4">
+      <div className="mx-auto max-w-dashboard space-y-4">
         <div>
-          <h1 className="text-[30px] font-medium text-foreground">Payment Settings</h1>
+          <h1 className="text-[30px] font-medium text-foreground">Payments & checkout</h1>
           <p className="mt-2 text-sm text-foreground-secondary">
-            Bank transfer methods and fulfillment fees for this store.
+            See what customers can use at checkout, then manage DOKU, payment methods, and delivery.
           </p>
         </div>
         <CommerceSettings storeId={storeId} />
