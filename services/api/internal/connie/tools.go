@@ -235,6 +235,7 @@ type dokuPaymentCheck struct {
 	Explanation  string `json:"explanation"`
 	InvoiceMatch bool   `json:"invoice_match"`
 	AmountMatch  bool   `json:"amount_match"`
+	MCPAttempted bool   `json:"mcp_attempted"`
 }
 
 type dokuInvoiceInfo struct {
@@ -324,6 +325,7 @@ func (s *Service) checkDOKUPayment(ctx context.Context, cc CallContext, args jso
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, s.Cfg.DOKUMCPTimeout)
 	defer cancel()
+	out.MCPAttempted = true
 	inq, err := client.GetTransactionByInvoiceNumber(checkCtx, *attempt.ProviderInvoiceNumber)
 	if err != nil {
 		out.Explanation = "DOKU tidak dapat diverifikasi saat ini; gunakan status terakhir di Pikko."

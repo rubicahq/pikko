@@ -144,6 +144,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 		Analytics: analyticsSvc, Notifications: notifSvc, Team: teamSvc, Ent: entSvc,
 	}
 	connieH := &ConnieHandlers{Connie: connieSvc}
+	hqH.Connie = connieSvc
 	publicConnieH := &PublicConnieHandlers{Storefront: storefrontSvc, Catalog: catalogSvc, Commerce: commerceSvc, Cfg: d.Cfg}
 
 	authMW := &AuthMiddleware{Auth: authSvc, Cfg: d.Cfg}
@@ -181,6 +182,7 @@ func NewRouterWithExtras(d Deps) (http.Handler, *jobs.Worker, RouterExtras) {
 	mux.Handle("PATCH /api/v1/hq/system-health/alerts/rules/{ruleID}", hqAuthed(hqH.PatchAlertRule))
 	mux.Handle("GET /api/v1/hq/system-health/alerts/events", hqAuthed(hqH.ListAlertEvents))
 	mux.Handle("POST /api/v1/hq/system-health/alerts/evaluate", hqAuthed(hqH.EvaluateAlerts))
+	mux.Handle("POST /api/v1/hq/bts-connie/chat", hqAuthed(hqH.BTSConnieChat))
 
 	// Authenticated
 	mux.Handle("POST /api/v1/auth/logout-all", authMW.Require(http.HandlerFunc(authH.LogoutAll)))

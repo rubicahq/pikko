@@ -41,6 +41,8 @@ type CallContext struct {
 	StoreID uuid.UUID
 	UserID  uuid.UUID
 	Role    string
+	// AllowedTools limits a simulator to an explicit subset. Nil keeps merchant behavior unchanged.
+	AllowedTools map[string]bool
 }
 
 // ToolHandler executes one tool. Arguments are already JSON-decoded object bytes.

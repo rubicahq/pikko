@@ -13,6 +13,7 @@ const TABS = [
   { href: "/system-health/services", label: "Services", priority: "P0" },
   { href: "/system-health/usage", label: "Usage & Costs", priority: "P1" },
   { href: "/system-health/alerts", label: "Alerts", priority: "P1" },
+  { href: "/bts-connie", label: "BTS Connie", priority: "P1" },
 ] as const;
 
 export function HQShell({
