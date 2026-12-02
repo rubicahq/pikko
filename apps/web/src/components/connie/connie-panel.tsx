@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUp, History, Loader2, Plus, Sparkles } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -36,7 +36,14 @@ type ChatMessage = {
 
 type ChatResponse = {
   message: { role: string; content: string };
+  conversation_id: string;
   tool_results?: Array<{ name: string; ok: boolean; result?: PaymentCheck }>;
+};
+
+type ConversationSummary = { id: string; title: string; updated_at: string };
+type ConversationDetail = {
+  id: string;
+  messages: Array<{ role: "user" | "assistant"; content: string; payment_check?: PaymentCheck }>;
 };
 
 const QUICK_PROMPTS = [
@@ -82,12 +89,48 @@ export function ConniePanel({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [loadingConversation, setLoadingConversation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    apiFetch<{ conversations: ConversationSummary[] }>(`/api/v1/stores/${storeId}/connie/conversations`)
+      .then((data) => { if (!cancelled) setConversations(data.conversations); })
+      .catch(() => { if (!cancelled) setError("Riwayat percakapan belum dapat dimuat."); });
+    return () => { cancelled = true; };
+  }, [open, storeId]);
+
+  function newConversation() {
+    setConversationId(null);
+    setMessages([]);
+    setInput("");
+    setError(null);
+    setHistoryOpen(false);
+  }
+
+  async function openConversation(id: string) {
+    setLoadingConversation(true);
+    setError(null);
+    try {
+      const data = await apiFetch<ConversationDetail>(`/api/v1/stores/${storeId}/connie/conversations/${id}`);
+      setConversationId(data.id);
+      setMessages(data.messages.map((message) => ({ role: message.role, content: message.content, paymentCheck: message.payment_check })));
+      setHistoryOpen(false);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Percakapan belum dapat dibuka.");
+    } finally {
+      setLoadingConversation(false);
+    }
+  }
 
   async function send(text: string) {
     const content = text.trim();
@@ -97,19 +140,19 @@ export function ConniePanel({
     const nextMessages: ChatMessage[] = [...messages, { role: "user", content }];
     setMessages(nextMessages);
     setBusy(true);
+    let answered = false;
     try {
       const data = await apiFetch<ChatResponse>(
         `/api/v1/stores/${storeId}/connie/chat`,
         {
           method: "POST",
           body: {
-            messages: nextMessages.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
+            conversation_id: conversationId,
+            messages: [{ role: "user", content }],
           },
         },
       );
+      setConversationId(data.conversation_id);
       setMessages((prev) => [
         ...prev,
         {
@@ -118,7 +161,15 @@ export function ConniePanel({
           paymentCheck: data.tool_results?.find((r) => r.name === "check_doku_payment" && r.ok)?.result,
         },
       ]);
+      answered = true;
+      apiFetch<{ conversations: ConversationSummary[] }>(`/api/v1/stores/${storeId}/connie/conversations`)
+        .then((list) => setConversations(list.conversations))
+        .catch(() => {});
     } catch (e) {
+      if (!answered) {
+        setMessages(messages);
+        setInput(content);
+      }
       setError(e instanceof ApiError ? e.message : "Connie chat failed.");
     } finally {
       setBusy(false);
@@ -147,16 +198,47 @@ export function ConniePanel({
         className="h-dvh w-[min(100%,36rem)]"
       >
         <SheetHeader className="shrink-0">
-          <SheetTitle className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-brand" strokeWidth={1.75} />
-            Ask Connie
-          </SheetTitle>
+          <div className="flex items-center justify-between gap-3">
+            <SheetTitle className="flex min-w-0 items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} />
+              <span className="truncate">Ask Connie</span>
+            </SheetTitle>
+            <div className="mr-3 flex shrink-0 items-center gap-1">
+              <button type="button" onClick={() => setHistoryOpen((value) => !value)} disabled={busy || loadingConversation} aria-label="Riwayat percakapan" title="Riwayat percakapan" className={cn("rounded-md p-2 text-foreground-muted hover:bg-surface hover:text-foreground", historyOpen && "bg-surface text-foreground")}>
+                <History className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={newConversation} disabled={busy || loadingConversation} aria-label="Percakapan baru" title="Percakapan baru" className="rounded-md p-2 text-foreground-muted hover:bg-surface hover:text-foreground">
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
           <DialogDescription className="mt-1 text-sm text-foreground-secondary">
-            Tanya Connie tentang pesanan, produk, atau operasional toko.
+            {historyOpen ? "Pilih percakapan untuk melanjutkan." : "Tanya Connie tentang pesanan, produk, atau operasional toko."}
           </DialogDescription>
         </SheetHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+        {historyOpen ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+            <button type="button" onClick={() => setHistoryOpen(false)} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-foreground-secondary hover:text-foreground">
+              <ArrowLeft className="h-4 w-4" /> Kembali ke chat
+            </button>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Riwayat percakapan</h3>
+              <button type="button" onClick={newConversation} className="inline-flex items-center gap-1 text-xs font-medium text-brand-accessible-dark hover:underline"><Plus className="h-3.5 w-3.5" /> Baru</button>
+            </div>
+            {conversations.length === 0 ? <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-foreground-muted">Belum ada percakapan. Mulai chat baru dengan Connie.</p> : null}
+            <div className="space-y-2">
+              {conversations.map((conversation) => (
+                <button key={conversation.id} type="button" disabled={loadingConversation} onClick={() => void openConversation(conversation.id)} className={cn("block w-full rounded-lg border p-3 text-left transition-colors hover:bg-surface-hover", conversationId === conversation.id ? "border-brand bg-warm-feature" : "border-border bg-background")}>
+                  <span className="block truncate text-sm font-medium">{conversation.title}</span>
+                  <span className="mt-1 block text-xs text-foreground-muted">{new Date(conversation.updated_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</span>
+                </button>
+              ))}
+            </div>
+            {loadingConversation ? <p className="mt-4 text-sm text-foreground-muted">Memuat percakapan…</p> : null}
+            {error ? <p className="mt-4 text-sm text-error" role="alert">{error}</p> : null}
+          </div>
+        ) : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
           {messages.length === 0 ? (
             <div className="shrink-0 px-4 pt-5">
               <p className="mb-2 text-xs font-medium text-foreground-muted">Coba tanyakan</p>
@@ -236,7 +318,7 @@ export function ConniePanel({
               <ArrowUp className="h-4 w-4" />
             </Button>
           </form>
-        </div>
+        </div>}
       </SheetContent>
     </Sheet>
   );

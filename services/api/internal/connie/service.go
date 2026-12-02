@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rubicahq/pikko/services/api/internal/analytics"
 	"github.com/rubicahq/pikko/services/api/internal/campaigns"
@@ -26,6 +27,7 @@ import (
 
 // Service hosts the Connie MCP tool registry and chat loop.
 type Service struct {
+	DB            *pgxpool.Pool
 	Cfg           *config.Config
 	Logger        *slog.Logger
 	Stores        *stores.Service

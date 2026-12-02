@@ -90,14 +90,16 @@ type ToolCall struct {
 
 // ChatRequest is POST /connie/chat body.
 type ChatRequest struct {
-	Messages []ChatMessage `json:"messages"`
+	ConversationID *uuid.UUID    `json:"conversation_id,omitempty"`
+	Messages       []ChatMessage `json:"messages"`
 }
 
 // ChatResponse is returned after the tool loop.
 type ChatResponse struct {
-	Message      ChatMessage  `json:"message"`
-	ToolResults  []CallResult `json:"tool_results,omitempty"`
-	ToolsUsed    []string     `json:"tools_used,omitempty"`
-	AIConfigured bool         `json:"ai_configured"`
-	Mode         string       `json:"mode"` // ai | heuristic | lookup
+	ConversationID uuid.UUID    `json:"conversation_id,omitempty"`
+	Message        ChatMessage  `json:"message"`
+	ToolResults    []CallResult `json:"tool_results,omitempty"`
+	ToolsUsed      []string     `json:"tools_used,omitempty"`
+	AIConfigured   bool         `json:"ai_configured"`
+	Mode           string       `json:"mode"` // ai | heuristic | lookup
 }
