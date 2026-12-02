@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -161,7 +162,7 @@ func (s *Service) dokuVAClient(ctx context.Context, storeID uuid.UUID) (*dokuMCP
 
 func dokuVATool(tools []dokuMCPTool) *dokuMCPTool {
 	for i := range tools {
-		if tools[i].Name == "generate_payment_virtual_account" {
+		if tools[i].Name == "generate_payment_virtual_account" || tools[i].Name == "create_virtual_account_payment" {
 			return &tools[i]
 		}
 	}
@@ -190,7 +191,12 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		return []string{}, fmt.Sprintf("va_tool_missing_%d_tools_related_%s", len(tools), strings.Join(related, ",")), nil
 	}
 	if _, err := dokuVAArguments(dokuVATool(tools), &Order{ID: uuid.Nil}, &Payment{AmountIDR: 1}, "BCA"); err != nil {
-		return []string{}, "va_schema_unsupported", nil
+		var fields []string
+		for name := range dokuVATool(tools).InputSchema.Properties {
+			fields = append(fields, name)
+		}
+		sort.Strings(fields)
+		return []string{}, "va_schema_unsupported_fields_" + strings.Join(fields, ","), nil
 	}
 	found := false
 	for _, tool := range tools {
@@ -200,7 +206,13 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		}
 	}
 	if !found {
-		return []string{}, "methods_tool_missing", nil
+		var related []string
+		for _, tool := range tools {
+			if strings.Contains(strings.ToLower(tool.Name), "method") {
+				related = append(related, tool.Name)
+			}
+		}
+		return []string{}, "methods_tool_missing_related_" + strings.Join(related, ","), nil
 	}
 	result, err := c.request(ctx, "tools/call", map[string]any{"name": "get_merchant_payment_methods", "arguments": map[string]any{}}, 3)
 	if err != nil {
@@ -321,7 +333,7 @@ func (s *Service) CreateDOKUVirtualAccount(ctx context.Context, order *Order, pa
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.request(ctx, "tools/call", map[string]any{"name": "generate_payment_virtual_account", "arguments": args}, 3)
+	result, err := c.request(ctx, "tools/call", map[string]any{"name": dokuVATool(tools).Name, "arguments": args}, 3)
 	if err != nil {
 		return nil, err
 	}
