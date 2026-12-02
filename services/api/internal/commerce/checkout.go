@@ -326,11 +326,12 @@ func (s *Service) PreviewCheckout(ctx context.Context, slug string, items []Cart
 }
 
 type SubmitResult struct {
-	Order         *Order   `json:"order"`
-	Payment       *Payment `json:"payment"`
-	TrackingToken string   `json:"tracking_token"`
-	TrackingURL   string   `json:"tracking_url"`
-	CheckoutURL   string   `json:"checkout_url,omitempty"`
+	Order          *Order              `json:"order"`
+	Payment        *Payment            `json:"payment"`
+	TrackingToken  string              `json:"tracking_token"`
+	TrackingURL    string              `json:"tracking_url"`
+	CheckoutURL    string              `json:"checkout_url,omitempty"`
+	VirtualAccount *DOKUVirtualAccount `json:"virtual_account,omitempty"`
 }
 
 func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSubmitInput) (*SubmitResult, error) {
@@ -354,9 +355,26 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 		}
 		pay, _ := s.GetLatestPayment(ctx, st.ID, existingID)
 		result := &SubmitResult{Order: o, Payment: pay}
+		result.TrackingToken, err = s.EnsureTrackingToken(ctx, st.ID, existingID)
+		if err != nil {
+			return nil, err
+		}
+		if s.URLs != nil {
+			result.TrackingURL = s.URLs.Tracking(result.TrackingToken)
+		}
 		if pay != nil && pay.MethodType == MethodTypeDOKUCheckout {
-			if attempt, aerr := s.GetLatestPaymentAttempt(ctx, st.ID, existingID); aerr == nil && attempt.CheckoutURL != nil {
-				result.CheckoutURL = *attempt.CheckoutURL
+			if attempt, aerr := s.GetLatestPaymentAttempt(ctx, st.ID, existingID); aerr == nil {
+				if attempt.CheckoutURL != nil {
+					result.CheckoutURL = *attempt.CheckoutURL
+				}
+				if attempt.CheckoutURL == nil && pay.AccountNumberSnapshot != nil && attempt.ProviderInvoiceNumber != nil {
+					result.VirtualAccount = &DOKUVirtualAccount{Bank: "BCA", Number: *pay.AccountNumberSnapshot, InvoiceNumber: *attempt.ProviderInvoiceNumber}
+				}
+			} else if in.DOKUVABank == "BCA" {
+				result.VirtualAccount, err = s.CreateDOKUVirtualAccount(ctx, o, pay, in.DOKUVABank)
+				if err != nil {
+					return nil, err
+				}
 			} else if checkout, cerr := s.CreateDOKUCheckout(ctx, o, pay); cerr == nil {
 				result.CheckoutURL = checkout.PaymentURL
 			} else {
@@ -386,6 +404,9 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 
 	pm, err := s.getPaymentMethod(ctx, st.ID, in.PaymentMethodID)
 	if err != nil || !pm.IsEnabled {
+		return nil, ErrInvalidInput
+	}
+	if in.DOKUVABank != "" && (pm.MethodType != MethodTypeDOKUCheckout || in.DOKUVABank != "BCA") {
 		return nil, ErrInvalidInput
 	}
 
@@ -688,11 +709,18 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 		Order: order, Payment: pay, TrackingToken: rawToken, TrackingURL: order.TrackingURL,
 	}
 	if pay != nil && pay.MethodType == MethodTypeDOKUCheckout {
-		checkout, err := s.CreateDOKUCheckout(ctx, order, pay)
-		if err != nil {
-			return nil, err
+		if in.DOKUVABank != "" {
+			result.VirtualAccount, err = s.CreateDOKUVirtualAccount(ctx, order, pay, in.DOKUVABank)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			checkout, err := s.CreateDOKUCheckout(ctx, order, pay)
+			if err != nil {
+				return nil, err
+			}
+			result.CheckoutURL = checkout.PaymentURL
 		}
-		result.CheckoutURL = checkout.PaymentURL
 	}
 	return result, nil
 }

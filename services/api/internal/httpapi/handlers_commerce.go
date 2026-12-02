@@ -466,6 +466,19 @@ func (h *CommerceHandlers) CheckoutSubmit(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusCreated, res)
 }
 
+func (h *CommerceHandlers) DOKUVABanks(w http.ResponseWriter, r *http.Request) {
+	if err := h.Commerce.AllowPublicRateLimit(r.Context(), commerce.PublicCheckoutBucket(ClientIP(r), r.PathValue("slug")), 30); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	banks, err := h.Commerce.AvailableDOKUVABanks(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"banks": banks})
+}
+
 func (h *CommerceHandlers) TrackingGet(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	if err := h.Commerce.AllowPublicRateLimit(r.Context(), commerce.PublicTrackingBucket(ClientIP(r)), 120); err != nil {
@@ -473,6 +486,20 @@ func (h *CommerceHandlers) TrackingGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view, err := h.Commerce.GetTracking(r.Context(), token)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	writeJSON(w, http.StatusOK, map[string]any{"tracking": view})
+}
+
+func (h *CommerceHandlers) TrackingRefreshDOKU(w http.ResponseWriter, r *http.Request) {
+	if err := h.Commerce.AllowPublicRateLimit(r.Context(), commerce.PublicTrackingBucket(ClientIP(r)), 30); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	view, err := h.Commerce.RefreshTrackingDOKUPayment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

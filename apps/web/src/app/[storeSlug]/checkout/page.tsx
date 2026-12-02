@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ApiError, apiFetch, formatIDR } from "@/lib/api";
@@ -52,12 +52,16 @@ function CheckoutInner() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submitKey = useRef<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [method, setMethod] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
+  const [vaBanks, setVaBanks] = useState<string[]>([]);
+  const [dokuPayment, setDokuPayment] = useState<"va" | "checkout">("va");
+  const [vaBank, setVaBank] = useState("BCA");
   const [notes, setNotes] = useState("");
   const [recipient, setRecipient] = useState("");
   const [line1, setLine1] = useState("");
@@ -92,6 +96,14 @@ function CheckoutInner() {
   useEffect(() => {
     setLines(readCart(storeSlug));
     return onCartChanged(storeSlug, setLines);
+  }, [storeSlug]);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ banks: string[] }>(`/api/v1/public/stores/${storeSlug}/checkout/doku-va/banks`)
+      .then((result) => { if (!cancelled) setVaBanks(result.banks || []); })
+      .catch(() => { if (!cancelled) setVaBanks([]); });
+    return () => { cancelled = true; };
   }, [storeSlug]);
 
   useEffect(() => {
@@ -137,7 +149,8 @@ function CheckoutInner() {
     if (!preview || !paymentMethodId || !method) return;
     setSubmitting(true);
     setError(null);
-    const idempotency = crypto.randomUUID();
+    const idempotency = submitKey.current || crypto.randomUUID();
+    submitKey.current = idempotency;
     try {
       const needsAddress = method === "shipping" || method === "free_shipping";
       const res = await apiFetch<{
@@ -166,11 +179,13 @@ function CheckoutInner() {
             : undefined,
           customer_notes: notes || undefined,
           payment_method_id: paymentMethodId,
+          doku_va_bank: preview.payment_methods.find((pm) => pm.id === paymentMethodId)?.method_type === "doku_checkout" && dokuPayment === "va" && vaBanks.includes(vaBank) ? vaBank : undefined,
           idempotency_key: idempotency,
           client_expected_total_idr: preview.total_idr,
         },
       });
       clearCart(storeSlug, activeGroupKey);
+      submitKey.current = null;
 	  if (res.checkout_url) {
 		window.location.assign(res.checkout_url);
 		return;
@@ -312,7 +327,7 @@ function CheckoutInner() {
 
             <section className="space-y-3">
               <h2 className="text-lg font-medium">Payment</h2>
-              <p className="text-sm text-foreground-secondary">Choose DOKU Checkout or manual bank transfer.</p>
+              <p className="text-sm text-foreground-secondary">Pilih metode pembayaran.</p>
               {(preview?.payment_methods || []).map((pm) => (
                 <label key={pm.id} className="flex items-start gap-2 rounded-md border border-border p-3 text-sm">
                   <input
@@ -330,6 +345,13 @@ function CheckoutInner() {
                   </span>
                 </label>
               ))}
+              {preview?.payment_methods.find((pm) => pm.id === paymentMethodId)?.method_type === "doku_checkout" ? (
+                <div className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
+                  {vaBanks.length > 0 ? <label className="flex items-center gap-2"><input type="radio" name="doku-flow" checked={dokuPayment === "va"} onChange={() => setDokuPayment("va")} />Virtual Account langsung</label> : null}
+                  {dokuPayment === "va" && vaBanks.length > 0 ? <label className="block pl-6">Bank <select value={vaBank} onChange={(event) => setVaBank(event.target.value)} className="ml-2 rounded-md border border-border bg-background px-2 py-1">{vaBanks.map((bank) => <option key={bank} value={bank}>{bank}</option>)}</select></label> : null}
+                  <label className="flex items-center gap-2"><input type="radio" name="doku-flow" checked={dokuPayment === "checkout" || vaBanks.length === 0} onChange={() => setDokuPayment("checkout")} />DOKU Checkout</label>
+                </div>
+              ) : null}
             </section>
 
             <div className="space-y-2">
