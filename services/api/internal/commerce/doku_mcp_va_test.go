@@ -51,6 +51,22 @@ func TestDOKUVAArgumentsNestedRequest(t *testing.T) {
 	}
 }
 
+func TestDOKUVAArgumentsLiveFieldNames(t *testing.T) {
+	var tool dokuMCPTool
+	tool.InputSchema.Required = []string{"toolRequest"}
+	tool.InputSchema.Properties = map[string]dokuMCPProperty{"toolRequest": {Type: "object", Required: []string{"amount", "cartId", "channel", "trxId", "virtualAccountName"}, Properties: map[string]dokuMCPProperty{"amount": {Type: "string"}, "cartId": {Type: "string"}, "channel": {Type: "string"}, "trxId": {Type: "string"}, "virtualAccountName": {Type: "string"}, "settlement": {Type: "array"}}}}
+	order := &Order{ID: uuid.New(), CustomerName: "Demo Buyer"}
+	payment := &Payment{AmountIDR: 25000}
+	args, err := dokuVAArguments(&tool, order, payment, "BCA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := args["toolRequest"].(map[string]any)
+	if request["amount"] != "25000" || request["trxId"] != "DOKU-"+order.ID.String() || request["virtualAccountName"] != "Demo Buyer" {
+		t.Fatalf("bad live args: %#v", request)
+	}
+}
+
 func TestDOKUVARecognizesLiveAlias(t *testing.T) {
 	tools := []dokuMCPTool{{Name: "create_virtual_account_payment"}}
 	if got := dokuVATool(tools); got == nil || got.Name != "create_virtual_account_payment" {

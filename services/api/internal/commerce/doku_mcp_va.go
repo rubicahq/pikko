@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type dokuMCPTool struct {
 type dokuMCPProperty struct {
 	Type       string                     `json:"type"`
 	Enum       []string                   `json:"enum"`
+	MaxLength  int                        `json:"maxLength"`
 	Required   []string                   `json:"required"`
 	Properties map[string]dokuMCPProperty `json:"properties"`
 }
@@ -197,7 +199,20 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		inspect = func(prefix string, schema dokuMCPProperty) {
 			for name, prop := range schema.Properties {
 				path := prefix + name
-				fields = append(fields, path+":"+prop.Type)
+				label := path + ":" + prop.Type
+				for _, required := range schema.Required {
+					if name == required {
+						label += "!"
+						break
+					}
+				}
+				if prop.MaxLength > 0 {
+					label += fmt.Sprintf("(max%d)", prop.MaxLength)
+				}
+				if len(prop.Enum) > 0 {
+					label += "[" + strings.Join(prop.Enum, "|") + "]"
+				}
+				fields = append(fields, label)
 				inspect(path+".", prop)
 			}
 		}
@@ -254,11 +269,19 @@ func dokuVAArguments(tool *dokuMCPTool, order *Order, payment *Payment, bank str
 			}
 			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(name, "_", ""), "-", ""))
 			switch normalized {
-			case "invoicenumber", "invoice":
-				args[name] = "DOKU-" + order.ID.String()
+			case "invoicenumber", "invoice", "cartid", "trxid":
+				invoice := "DOKU-" + order.ID.String()
+				if prop.MaxLength > 0 && len(invoice) > prop.MaxLength {
+					return nil, ErrDOKUUnavailable
+				}
+				args[name] = invoice
 				hasInvoice = true
 			case "amount", "amountidr":
-				args[name] = payment.AmountIDR
+				if prop.Type == "string" {
+					args[name] = strconv.FormatInt(payment.AmountIDR, 10)
+				} else {
+					args[name] = payment.AmountIDR
+				}
 				hasAmount = true
 			case "bank", "bankcode", "bankname", "paymentchannel", "channel":
 				choice := "BCA"
@@ -276,7 +299,7 @@ func dokuVAArguments(tool *dokuMCPTool, order *Order, payment *Payment, bank str
 				}
 				args[name] = choice
 				hasBank = true
-			case "customername", "name":
+			case "customername", "name", "virtualaccountname":
 				args[name] = order.CustomerName
 			case "customeremail", "email":
 				args[name] = order.CustomerEmail
