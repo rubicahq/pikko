@@ -1,0 +1,33 @@
+name: Inspect DOKU URL origin
+on:
+  push:
+    branches: [fix/doku-payment-url]
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read sanitized DOKU payment hosts
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_SSH_PORT" "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST" \
+            "sudo -n docker exec -i pikko-postgres sh -c 'psql -X -A -t -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT checkout_url FROM payment_attempts WHERE checkout_url IS NOT NULL ORDER BY created_at DESC LIMIT 20\"'" \
+            | python3 -c 'import sys,urllib.parse; print("\n".join(sorted(set(urllib.parse.urlsplit(s.strip()).scheme+"://"+urllib.parse.urlsplit(s.strip()).netloc for s in sys.stdin if s.strip()))))' > doku-origins.txt
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add doku-origins.txt
+          git commit -m 'Record sanitized DOKU origins' || true
+          git push
