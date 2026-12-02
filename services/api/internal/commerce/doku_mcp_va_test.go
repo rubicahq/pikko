@@ -15,10 +15,7 @@ import (
 func TestDOKUVAArgumentsUseServerOrder(t *testing.T) {
 	var tool dokuMCPTool
 	tool.Name = "generate_payment_virtual_account"
-	tool.InputSchema.Properties = map[string]struct {
-		Type string   `json:"type"`
-		Enum []string `json:"enum"`
-	}{"invoice_number": {}, "amount": {}, "bank_code": {Enum: []string{"BCA", "BNI"}}, "customer_email": {}}
+	tool.InputSchema.Properties = map[string]dokuMCPProperty{"invoice_number": {}, "amount": {}, "bank_code": {Enum: []string{"BCA", "BNI"}}, "customer_email": {}}
 	tool.InputSchema.Required = []string{"invoice_number", "amount", "bank_code"}
 	order := &Order{ID: uuid.New(), CustomerEmail: "buyer@example.com"}
 	payment := &Payment{AmountIDR: 2598000}
@@ -35,6 +32,22 @@ func TestDOKUVAArgumentsUseServerOrder(t *testing.T) {
 	tool.InputSchema.Required = append(tool.InputSchema.Required, "unrecognized")
 	if _, err = dokuVAArguments(&tool, order, payment, "BCA"); err == nil {
 		t.Fatal("unknown required field accepted")
+	}
+}
+
+func TestDOKUVAArgumentsNestedRequest(t *testing.T) {
+	var tool dokuMCPTool
+	tool.InputSchema.Required = []string{"toolRequest"}
+	tool.InputSchema.Properties = map[string]dokuMCPProperty{"toolRequest": {Type: "object", Required: []string{"invoiceNumber", "amount", "bank"}, Properties: map[string]dokuMCPProperty{"invoiceNumber": {Type: "string"}, "amount": {Type: "number"}, "bank": {Type: "string"}}}}
+	order := &Order{ID: uuid.New()}
+	payment := &Payment{AmountIDR: 25000}
+	args, err := dokuVAArguments(&tool, order, payment, "BCA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, ok := args["toolRequest"].(map[string]any)
+	if !ok || request["bank"] != "BCA" || request["amount"] != int64(25000) {
+		t.Fatalf("bad nested args: %#v", args)
 	}
 }
 

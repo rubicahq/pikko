@@ -36,14 +36,15 @@ type dokuMCPResponse struct {
 	} `json:"error"`
 }
 type dokuMCPTool struct {
-	Name        string `json:"name"`
-	InputSchema struct {
-		Required   []string `json:"required"`
-		Properties map[string]struct {
-			Type string   `json:"type"`
-			Enum []string `json:"enum"`
-		} `json:"properties"`
-	} `json:"inputSchema"`
+	Name        string          `json:"name"`
+	InputSchema dokuMCPProperty `json:"inputSchema"`
+}
+
+type dokuMCPProperty struct {
+	Type       string                     `json:"type"`
+	Enum       []string                   `json:"enum"`
+	Required   []string                   `json:"required"`
+	Properties map[string]dokuMCPProperty `json:"properties"`
 }
 
 func (c *dokuMCP) listTools(ctx context.Context) ([]dokuMCPTool, error) {
@@ -192,9 +193,15 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 	}
 	if _, err := dokuVAArguments(dokuVATool(tools), &Order{ID: uuid.Nil}, &Payment{AmountIDR: 1}, "BCA"); err != nil {
 		var fields []string
-		for name := range dokuVATool(tools).InputSchema.Properties {
-			fields = append(fields, name)
+		var inspect func(string, dokuMCPProperty)
+		inspect = func(prefix string, schema dokuMCPProperty) {
+			for name, prop := range schema.Properties {
+				path := prefix + name
+				fields = append(fields, path+":"+prop.Type)
+				inspect(path+".", prop)
+			}
 		}
+		inspect("", dokuVATool(tools).InputSchema)
 		sort.Strings(fields)
 		return []string{}, "va_schema_unsupported_fields_" + strings.Join(fields, ","), nil
 	}
@@ -230,45 +237,63 @@ func dokuVAArguments(tool *dokuMCPTool, order *Order, payment *Payment, bank str
 	if tool == nil || bank != "BCA" {
 		return nil, ErrDOKUUnavailable
 	}
-	args := map[string]any{}
 	var hasInvoice, hasAmount, hasBank bool
-	for name, prop := range tool.InputSchema.Properties {
-		normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(name, "_", ""), "-", ""))
-		switch normalized {
-		case "invoicenumber", "invoice":
-			args[name] = "DOKU-" + order.ID.String()
-			hasInvoice = true
-		case "amount", "amountidr":
-			args[name] = payment.AmountIDR
-			hasAmount = true
-		case "bank", "bankcode", "bankname", "paymentchannel", "channel":
-			choice := "BCA"
-			if len(prop.Enum) > 0 {
-				choice = ""
-				for _, v := range prop.Enum {
-					if strings.Contains(strings.ToUpper(v), "BCA") {
-						choice = v
-						break
+	var build func(dokuMCPProperty) (map[string]any, error)
+	build = func(schema dokuMCPProperty) (map[string]any, error) {
+		args := map[string]any{}
+		for name, prop := range schema.Properties {
+			if len(prop.Properties) > 0 {
+				child, err := build(prop)
+				if err != nil {
+					return nil, err
+				}
+				if len(child) > 0 {
+					args[name] = child
+				}
+				continue
+			}
+			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(name, "_", ""), "-", ""))
+			switch normalized {
+			case "invoicenumber", "invoice":
+				args[name] = "DOKU-" + order.ID.String()
+				hasInvoice = true
+			case "amount", "amountidr":
+				args[name] = payment.AmountIDR
+				hasAmount = true
+			case "bank", "bankcode", "bankname", "paymentchannel", "channel":
+				choice := "BCA"
+				if len(prop.Enum) > 0 {
+					choice = ""
+					for _, v := range prop.Enum {
+						if strings.Contains(strings.ToUpper(v), "BCA") {
+							choice = v
+							break
+						}
+					}
+					if choice == "" {
+						return nil, ErrDOKUUnavailable
 					}
 				}
-				if choice == "" {
-					return nil, ErrDOKUUnavailable
-				}
+				args[name] = choice
+				hasBank = true
+			case "customername", "name":
+				args[name] = order.CustomerName
+			case "customeremail", "email":
+				args[name] = order.CustomerEmail
+			case "currency":
+				args[name] = "IDR"
 			}
-			args[name] = choice
-			hasBank = true
-		case "customername", "name":
-			args[name] = order.CustomerName
-		case "customeremail", "email":
-			args[name] = order.CustomerEmail
-		case "currency":
-			args[name] = "IDR"
 		}
+		for _, name := range schema.Required {
+			if _, ok := args[name]; !ok {
+				return nil, fmt.Errorf("%w: unsupported VA field %s", ErrDOKUUnavailable, name)
+			}
+		}
+		return args, nil
 	}
-	for _, name := range tool.InputSchema.Required {
-		if _, ok := args[name]; !ok {
-			return nil, fmt.Errorf("%w: unsupported VA field %s", ErrDOKUUnavailable, name)
-		}
+	args, err := build(tool.InputSchema)
+	if err != nil {
+		return nil, err
 	}
 	if !hasInvoice || !hasAmount || !hasBank {
 		return nil, ErrDOKUUnavailable
