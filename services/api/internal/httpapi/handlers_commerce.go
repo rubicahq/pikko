@@ -457,6 +457,11 @@ func (h *CommerceHandlers) CheckoutSubmit(w http.ResponseWriter, r *http.Request
 	}
 	res, err := h.Commerce.SubmitCheckout(r.Context(), slug, in)
 	if err != nil {
+		if in.DOKUVABank != "" && errors.Is(err, commerce.ErrDOKUUnavailable) {
+			code := commerce.DOKUVAErrorCode(err)
+			writeError(w, r, http.StatusBadGateway, code, "DOKU could not create a virtual account. Please retry this order later.")
+			return
+		}
 		h.mapErr(w, r, err)
 		return
 	}

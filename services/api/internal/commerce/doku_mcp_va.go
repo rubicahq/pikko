@@ -25,6 +25,25 @@ type DOKUVirtualAccount struct {
 	Environment   string `json:"environment,omitempty"`
 }
 
+func DOKUVAErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "MCP status "):
+		return "doku_va_provider_http_error"
+	case strings.Contains(message, "MCP tool failed"):
+		return "doku_va_tool_rejected"
+	case strings.Contains(message, "did not return a VA number"):
+		return "doku_va_number_missing"
+	case strings.Contains(message, "unsupported VA field"):
+		return "doku_va_schema_unsupported"
+	default:
+		return "doku_va_unavailable"
+	}
+}
+
 type dokuMCP struct {
 	endpoint, clientID, key string
 	client                  *http.Client
@@ -269,22 +288,36 @@ func dokuVAArguments(tool *dokuMCPTool, order *Order, payment *Payment, bank str
 			}
 			normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(name, "_", ""), "-", ""))
 			switch normalized {
-			case "invoicenumber", "invoice", "cartid", "trxid":
+			case "invoicenumber", "invoice", "trxid":
 				invoice := "DOKU-" + order.ID.String()
 				if prop.MaxLength > 0 && len(invoice) > prop.MaxLength {
 					return nil, ErrDOKUUnavailable
 				}
 				args[name] = invoice
 				hasInvoice = true
+			case "cartid":
+				required := false
+				for _, field := range schema.Required {
+					if field == name {
+						required = true
+						break
+					}
+				}
+				if required {
+					args[name] = "DOKU-" + order.ID.String()
+				}
 			case "amount", "amountidr":
 				if prop.Type == "string" {
-					args[name] = strconv.FormatInt(payment.AmountIDR, 10)
+					args[name] = strconv.FormatInt(payment.AmountIDR, 10) + ".00"
 				} else {
 					args[name] = payment.AmountIDR
 				}
 				hasAmount = true
 			case "bank", "bankcode", "bankname", "paymentchannel", "channel":
 				choice := "BCA"
+				if normalized == "channel" || normalized == "paymentchannel" {
+					choice = "BANK_TRANSFER_BCA"
+				}
 				if len(prop.Enum) > 0 {
 					choice = ""
 					for _, v := range prop.Enum {
