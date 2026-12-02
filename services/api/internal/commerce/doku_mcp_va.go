@@ -143,20 +143,20 @@ func dokuVATool(tools []dokuMCPTool) *dokuMCPTool {
 
 // AvailableDOKUVABanks exposes only channels reported by this merchant's MCP
 // connection and understood by the server-side VA generator.
-func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]string, error) {
+func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]string, string, error) {
 	store, err := s.loadPublicStore(ctx, slug)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	c, tools, _, err := s.dokuVAClient(ctx, store.ID)
 	if err != nil {
-		return []string{}, nil
+		return []string{}, "mcp_unavailable", nil
 	}
 	if dokuVATool(tools) == nil {
-		return []string{}, nil
+		return []string{}, "va_tool_missing", nil
 	}
 	if _, err := dokuVAArguments(dokuVATool(tools), &Order{ID: uuid.Nil}, &Payment{AmountIDR: 1}, "BCA"); err != nil {
-		return []string{}, nil
+		return []string{}, "va_schema_unsupported", nil
 	}
 	found := false
 	for _, tool := range tools {
@@ -166,16 +166,16 @@ func (s *Service) AvailableDOKUVABanks(ctx context.Context, slug string) ([]stri
 		}
 	}
 	if !found {
-		return []string{}, nil
+		return []string{}, "methods_tool_missing", nil
 	}
 	result, err := c.request(ctx, "tools/call", map[string]any{"name": "get_merchant_payment_methods", "arguments": map[string]any{}}, 3)
 	if err != nil {
-		return []string{}, nil
+		return []string{}, "methods_unavailable", nil
 	}
 	if strings.Contains(strings.ToUpper(string(result)), "BCA") {
-		return []string{"BCA"}, nil
+		return []string{"BCA"}, "ready", nil
 	}
-	return []string{}, nil
+	return []string{}, "bca_not_active", nil
 }
 
 // Only fields with known payment semantics are populated. Unknown required MCP
@@ -306,7 +306,9 @@ func (s *Service) CreateDOKUVirtualAccount(ctx context.Context, order *Order, pa
 		return nil, err
 	}
 	instructions := "Bayar ke Virtual Account DOKU sebelum batas pembayaran. Status akan diperbarui otomatis."
-	if environment == DOKUSandbox { instructions = "Sandbox DOKU: nomor VA ini hanya untuk simulasi pembayaran." }
+	if environment == DOKUSandbox {
+		instructions = "Sandbox DOKU: nomor VA ini hanya untuk simulasi pembayaran."
+	}
 	_, err = tx.Exec(ctx, `UPDATE payments SET bank_name_snapshot=$1,account_number_snapshot=$2,instructions_snapshot=$3,updated_at=now() WHERE id=$4 AND store_id=$5`, bank, number, instructions, payment.ID, order.StoreID)
 	if err != nil {
 		return nil, err
