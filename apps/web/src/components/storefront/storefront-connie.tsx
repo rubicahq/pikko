@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Sparkles, Send, ShoppingBag } from "lucide-react";
 import { apiFetch, formatIDR } from "@/lib/api";
 import { addToCart, onCartChanged, readCart } from "@/lib/cart";
+import { isDOKUCheckoutURL, openDOKUCheckout } from "@/lib/doku-checkout";
+import { ConnieCheckout, type ConnieCheckoutResult } from "@/components/storefront/connie-checkout";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 type Product = { id: string; name: string; slug: string; price_idr: number; ready_stock: boolean; preorder: boolean };
@@ -18,7 +20,9 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
   const [hasCart, setHasCart] = useState(false);
-  const [vaBanks, setVaBanks] = useState<string[]>([]);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [orderResult, setOrderResult] = useState<ConnieCheckoutResult | null>(null);
+  const [popupError, setPopupError] = useState("");
 
   useEffect(() => {
     const sync = () => setHasCart(readCart(storeSlug).length > 0);
@@ -26,14 +30,18 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
     return onCartChanged(storeSlug, sync);
   }, [storeSlug]);
 
-  useEffect(() => {
-    if (!open || !hasCart) return;
-    let cancelled = false;
-    apiFetch<{ banks: string[] }>(`/api/v1/public/stores/${storeSlug}/checkout/doku-va/banks`)
-      .then((result) => { if (!cancelled) setVaBanks(result.banks || []); })
-      .catch(() => { if (!cancelled) setVaBanks([]); });
-    return () => { cancelled = true; };
-  }, [open, hasCart, storeSlug]);
+
+  async function launchCheckout(url: string) {
+    setPopupError("");
+    try { await openDOKUCheckout(url); }
+    catch { setPopupError("Modal DOKU tidak dapat dimuat. Buka halaman pembayaran di tab ini untuk melanjutkan."); }
+  }
+
+  function completeCheckout(result: ConnieCheckoutResult) {
+    setOrderResult(result);
+    setCheckoutOpen(false);
+    if (result.checkoutUrl) void launchCheckout(result.checkoutUrl);
+  }
 
   async function send(text = input) {
     const content = text.trim();
@@ -75,10 +83,12 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
       <button type="button" onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-foreground px-4 py-3 text-sm font-medium text-background shadow-xl hover:opacity-90" aria-label="Chat with Connie shopping assistant">
         <Sparkles className="h-4 w-4" /> Tanya Connie
       </button>
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={setOpen} modal={false}>
         <SheetContent side="right" className="h-dvh w-[min(100%,29rem)]">
           <SheetHeader><SheetTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-brand" /> Connie · {storeName}</SheetTitle><p className="mt-1 text-xs text-foreground-secondary">Bantu pilih produk dan lanjutkan pesananmu.</p></SheetHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-5" aria-live="polite">
+            {checkoutOpen ? <ConnieCheckout storeSlug={storeSlug} onBack={() => setCheckoutOpen(false)} onComplete={completeCheckout} /> : <>
+            {orderResult ? <div className="rounded-xl border border-border bg-surface p-4 text-sm"><p className="font-semibold">Pesanan {orderResult.orderNumber} dibuat</p><p className="mt-1 text-foreground-secondary">Selesaikan pembayaran lewat DOKU. Status pesanan tetap bisa kamu lihat kapan saja.</p>{popupError ? <p role="alert" className="mt-2 text-error">{popupError}</p> : null}<div className="mt-3 flex flex-wrap gap-2">{orderResult.checkoutUrl && isDOKUCheckoutURL(orderResult.checkoutUrl) ? <><button type="button" onClick={() => void launchCheckout(orderResult.checkoutUrl!)} className="rounded-md bg-foreground px-3 py-2 font-medium text-background">Lanjut bayar</button><a href={orderResult.checkoutUrl} className="rounded-md border border-border px-3 py-2">Buka DOKU di tab ini</a></> : null}<Link href={`/track/${orderResult.trackingToken}`} className="rounded-md border border-border px-3 py-2">Lacak pesanan</Link></div></div> : null}
             {messages.length === 0 ? <div className="space-y-3 rounded-xl bg-surface p-4 text-sm"><p>Halo! Aku bisa bantu cari produk yang cocok di {storeName}.</p><div className="flex flex-wrap gap-2">{["Cari sneakers sesuai budget", "Produk apa yang tersedia?", "Bagaimana cara checkout?"].map((q) => <button key={q} type="button" onClick={() => void send(q)} className="rounded-full border border-border bg-background px-3 py-1.5 text-xs hover:bg-surface-hover">{q}</button>)}</div></div> : null}
             {messages.map((message, index) => <div key={index} className={message.role === "user" ? "ml-8 rounded-xl bg-foreground p-3 text-sm text-background" : "mr-4 rounded-xl bg-surface p-3 text-sm text-foreground"}>
               <p className="whitespace-pre-wrap leading-6">{message.content}</p>
@@ -90,15 +100,13 @@ export function StorefrontConnie({ storeSlug, storeName, checkoutEnabled }: { st
             </div>)}
             {busy ? <p className="text-sm text-foreground-secondary">Connie sedang mencari…</p> : null}
             {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
+            </>}
           </div>
-          {checkoutEnabled && hasCart ? <div className="mx-4 mb-3 space-y-2">
-            {vaBanks.length > 0 ? <div className="rounded-lg border border-border bg-surface p-3 text-sm"><p className="font-medium">Bayar lewat Virtual Account?</p><p className="mt-1 text-foreground-secondary">Pilih bank, lalu lengkapi data pesanan. Nomor VA dibuat langsung oleh DOKU setelah kamu konfirmasi.</p><div className="mt-3 flex flex-wrap gap-2">{vaBanks.map((bank) => <Link key={bank} href={`/${storeSlug}/checkout?payment=va&bank=${bank}`} className="rounded-md bg-foreground px-3 py-2 font-medium text-background">VA {bank}</Link>)}</div></div> : null}
-            <Link href={`/${storeSlug}/cart`} className="block rounded-md border border-border px-4 py-2.5 text-center text-sm font-medium">Lihat keranjang & checkout</Link>
-          </div> : null}
-          <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex gap-2 border-t border-border p-4">
+          {checkoutEnabled && hasCart && !checkoutOpen ? <div className="mx-4 mb-3 space-y-2"><button type="button" onClick={() => { setOrderResult(null); setCheckoutOpen(true); }} className="block w-full rounded-md bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background">Checkout di Connie</button><Link href={`/${storeSlug}/cart`} className="block rounded-md border border-border px-4 py-2.5 text-center text-sm font-medium">Lihat keranjang</Link></div> : null}
+          {!checkoutOpen ? <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex gap-2 border-t border-border p-4">
             <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={1500} placeholder="Tanya produk atau cara checkout…" aria-label="Message Connie" className="min-w-0 flex-1 rounded-md border border-border px-3 py-2 text-sm" />
             <button type="submit" disabled={busy || !input.trim()} aria-label="Send message" className="rounded-md bg-foreground px-3 text-background disabled:opacity-50"><Send className="h-4 w-4" /></button>
-          </form>
+          </form> : null}
         </SheetContent>
       </Sheet>
     </>

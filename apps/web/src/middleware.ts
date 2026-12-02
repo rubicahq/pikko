@@ -22,9 +22,10 @@ function applySecurityHeaders(res: NextResponse) {
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       "style-src 'self' 'unsafe-inline'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sandbox.doku.com https://jokul.doku.com",
       "connect-src 'self' https: wss:",
-      "form-action 'self'",
+      "frame-src https://sandbox.doku.com https://jokul.doku.com",
+      "form-action 'self' https://sandbox.doku.com https://jokul.doku.com",
     ].join("; "),
   );
   const appEnv = process.env.NEXT_PUBLIC_APP_ENV || process.env.NODE_ENV;

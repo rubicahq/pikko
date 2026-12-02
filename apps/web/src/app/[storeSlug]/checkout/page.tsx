@@ -8,6 +8,7 @@ import { cartGroups, clearCart, onCartChanged, readCart, type CartLine } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isDOKUCheckoutURL, openDOKUCheckout } from "@/lib/doku-checkout";
 
 type PaymentMethod = {
   id: string;
@@ -59,9 +60,7 @@ function CheckoutInner() {
   const [phone, setPhone] = useState("");
   const [method, setMethod] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
-  const [vaBanks, setVaBanks] = useState<string[]>([]);
-  const [dokuPayment, setDokuPayment] = useState<"va" | "checkout">("va");
-  const [vaBank, setVaBank] = useState("BCA");
+  const [checkoutSession, setCheckoutSession] = useState<{ url: string; token: string; orderNumber: string } | null>(null);
   const [notes, setNotes] = useState("");
   const [recipient, setRecipient] = useState("");
   const [line1, setLine1] = useState("");
@@ -96,14 +95,6 @@ function CheckoutInner() {
   useEffect(() => {
     setLines(readCart(storeSlug));
     return onCartChanged(storeSlug, setLines);
-  }, [storeSlug]);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<{ banks: string[] }>(`/api/v1/public/stores/${storeSlug}/checkout/doku-va/banks`)
-      .then((result) => { if (!cancelled) setVaBanks(result.banks || []); })
-      .catch(() => { if (!cancelled) setVaBanks([]); });
-    return () => { cancelled = true; };
   }, [storeSlug]);
 
   useEffect(() => {
@@ -154,7 +145,7 @@ function CheckoutInner() {
     try {
       const needsAddress = method === "shipping" || method === "free_shipping";
       const res = await apiFetch<{
-        order: { id: string };
+        order: { id: string; order_number: string };
         tracking_token: string;
         tracking_url: string;
 		checkout_url?: string;
@@ -179,17 +170,18 @@ function CheckoutInner() {
             : undefined,
           customer_notes: notes || undefined,
           payment_method_id: paymentMethodId,
-          doku_va_bank: preview.payment_methods.find((pm) => pm.id === paymentMethodId)?.method_type === "doku_checkout" && dokuPayment === "va" && vaBanks.includes(vaBank) ? vaBank : undefined,
           idempotency_key: idempotency,
           client_expected_total_idr: preview.total_idr,
         },
       });
       clearCart(storeSlug, activeGroupKey);
       submitKey.current = null;
-	  if (res.checkout_url) {
-		window.location.assign(res.checkout_url);
-		return;
-	  }
+      if (res.checkout_url) {
+        setCheckoutSession({ url: res.checkout_url, token: res.tracking_token, orderNumber: res.order.order_number });
+        try { await openDOKUCheckout(res.checkout_url); }
+        catch { setError("Modal DOKU tidak dapat dimuat. Buka DOKU di tab ini untuk melanjutkan."); }
+        return;
+      }
       router.push(`/track/${res.tracking_token}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === "price_changed") {
@@ -200,6 +192,10 @@ function CheckoutInner() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (checkoutSession) {
+    return <div className="mx-auto max-w-reading px-4 py-16"><h1 className="text-[30px] font-medium">Pesanan {checkoutSession.orderNumber} dibuat</h1><p className="mt-2 text-sm text-foreground-secondary">Selesaikan pembayaran melalui modal DOKU di halaman ini.</p>{error ? <p role="alert" className="mt-4 text-sm text-error">{error}</p> : null}<div className="mt-5 flex flex-wrap gap-3"><Button type="button" onClick={() => { void openDOKUCheckout(checkoutSession.url).catch(() => setError("Modal DOKU belum dapat dimuat.")); }}>Lanjut bayar</Button>{isDOKUCheckoutURL(checkoutSession.url) ? <a href={checkoutSession.url} className="rounded-md border border-border px-4 py-2 text-sm">Buka DOKU di tab ini</a> : null}<Link href={`/track/${checkoutSession.token}`} className="rounded-md border border-border px-4 py-2 text-sm">Lacak pesanan</Link></div></div>;
   }
 
   if (!activeLines.length) {
@@ -345,13 +341,6 @@ function CheckoutInner() {
                   </span>
                 </label>
               ))}
-              {preview?.payment_methods.find((pm) => pm.id === paymentMethodId)?.method_type === "doku_checkout" ? (
-                <div className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
-                  {vaBanks.length > 0 ? <label className="flex items-center gap-2"><input type="radio" name="doku-flow" checked={dokuPayment === "va"} onChange={() => setDokuPayment("va")} />Virtual Account langsung</label> : null}
-                  {dokuPayment === "va" && vaBanks.length > 0 ? <label className="block pl-6">Bank <select value={vaBank} onChange={(event) => setVaBank(event.target.value)} className="ml-2 rounded-md border border-border bg-background px-2 py-1">{vaBanks.map((bank) => <option key={bank} value={bank}>{bank}</option>)}</select></label> : null}
-                  <label className="flex items-center gap-2"><input type="radio" name="doku-flow" checked={dokuPayment === "checkout" || vaBanks.length === 0} onChange={() => setDokuPayment("checkout")} />DOKU Checkout</label>
-                </div>
-              ) : null}
             </section>
 
             <div className="space-y-2">
