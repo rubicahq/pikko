@@ -139,7 +139,7 @@ def main():
             + ",".join(map(lit, [store_id, name, slug, description, "JK-DEMO-" + sku, brand]))
             + f",{price},true,true,'available','unlimited','published') "
             "ON CONFLICT (store_id,slug) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,"
-            "brand=EXCLUDED.brand,base_price_idr=EXCLUDED.base_price_idr,status='published',updated_at=now';")
+            "brand=EXCLUDED.brand,base_price_idr=EXCLUDED.base_price_idr,status='published',updated_at=now();")
         product_id = one("SELECT id FROM products WHERE store_id=" + lit(store_id)
                          + " AND slug=" + lit(slug) + ";")[0]
         product_ids.append(product_id)
