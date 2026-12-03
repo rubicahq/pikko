@@ -40,6 +40,9 @@ func (s *Service) Chat(ctx context.Context, cc CallContext, req ChatRequest) (*C
 	if len(msgs) == 0 {
 		return nil, ErrInvalidArgs
 	}
+	if response, err := s.chatCreateOrder(ctx, cc, req, msgs); response != nil || err != nil {
+		return response, err
+	}
 	// An invoice number is already recorded in Pikko. Answer this exact lookup
 	// deterministically even when an AI model is configured.
 	if last := msgs[len(msgs)-1]; last.Role == "user" {

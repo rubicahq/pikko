@@ -413,7 +413,7 @@ func (s *Service) createDOKUCheckoutOrder(ctx context.Context, cc CallContext, a
 	if result.CheckoutURL == "" {
 		return nil, commerce.ErrDOKUUnavailable
 	}
-	return map[string]any{"order_id": result.Order.ID, "order_number": result.Order.OrderNumber, "checkout_url": result.CheckoutURL, "payment_status": result.Order.PaymentStatus}, nil
+	return map[string]any{"order_id": result.Order.ID, "order_number": result.Order.OrderNumber, "checkout_url": result.CheckoutURL, "tracking_url": result.TrackingURL, "invoice_number": result.InvoiceNumber, "customer_email_queued": result.CustomerEmailQueued, "payment_status": result.Order.PaymentStatus}, nil
 }
 
 func (s *Service) getSetupChecklist(ctx context.Context, cc CallContext, _ json.RawMessage) (any, error) {
