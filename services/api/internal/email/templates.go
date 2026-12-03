@@ -1,6 +1,21 @@
 package email
 
-import "fmt"
+import (
+	"fmt"
+	"html"
+)
+
+// DOKUCheckoutInvoiceContent includes the provider payment URL after checkout creation.
+func DOKUCheckoutInvoiceContent(storeName, orderNumber, invoiceNumber, totalFormatted, checkoutURL, trackingURL string) (subject, htmlBody, text string) {
+	subject = fmt.Sprintf("Invoice %s — %s", orderNumber, storeName)
+	text = fmt.Sprintf("Invoice pembayaran %s\nToko: %s\nInvoice DOKU: %s\nTotal: %s\n\nBayar melalui DOKU:\n%s\n\nLacak pesanan:\n%s\n", orderNumber, storeName, invoiceNumber, totalFormatted, checkoutURL, trackingURL)
+	htmlBody = fmt.Sprintf(`<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#15191E;padding:24px">
+<h1>Invoice pembayaran %s</h1><p>Toko: %s</p><p>Invoice DOKU: %s</p><p>Total: <strong>%s</strong></p>
+<p><a href="%s" style="display:inline-block;background:#C83200;color:white;padding:12px 20px;border-radius:8px;text-decoration:none">Bayar melalui DOKU</a></p>
+<p><a href="%s">Lacak pesanan</a></p><p>Jika Anda tidak membuat pesanan ini, abaikan email ini.</p>
+</body></html>`, html.EscapeString(orderNumber), html.EscapeString(storeName), html.EscapeString(invoiceNumber), html.EscapeString(totalFormatted), html.EscapeString(checkoutURL), html.EscapeString(trackingURL))
+	return subject, htmlBody, text
+}
 
 func OrderConfirmationContent(storeName, orderNumber, totalFormatted, trackingURL string) (subject, html, text string) {
 	subject = fmt.Sprintf("Order %s received — %s", orderNumber, storeName)

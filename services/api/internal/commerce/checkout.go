@@ -326,12 +326,14 @@ func (s *Service) PreviewCheckout(ctx context.Context, slug string, items []Cart
 }
 
 type SubmitResult struct {
-	Order          *Order              `json:"order"`
-	Payment        *Payment            `json:"payment"`
-	TrackingToken  string              `json:"tracking_token"`
-	TrackingURL    string              `json:"tracking_url"`
-	CheckoutURL    string              `json:"checkout_url,omitempty"`
-	VirtualAccount *DOKUVirtualAccount `json:"virtual_account,omitempty"`
+	Order               *Order              `json:"order"`
+	Payment             *Payment            `json:"payment"`
+	TrackingToken       string              `json:"tracking_token"`
+	TrackingURL         string              `json:"tracking_url"`
+	CheckoutURL         string              `json:"checkout_url,omitempty"`
+	InvoiceNumber       string              `json:"invoice_number,omitempty"`
+	CustomerEmailQueued bool                `json:"customer_email_queued"`
+	VirtualAccount      *DOKUVirtualAccount `json:"virtual_account,omitempty"`
 }
 
 func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSubmitInput) (*SubmitResult, error) {
@@ -367,6 +369,9 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 				if attempt.CheckoutURL != nil {
 					result.CheckoutURL = *attempt.CheckoutURL
 				}
+				if attempt.ProviderInvoiceNumber != nil {
+					result.InvoiceNumber = *attempt.ProviderInvoiceNumber
+				}
 				if attempt.CheckoutURL == nil && pay.AccountNumberSnapshot != nil && attempt.ProviderInvoiceNumber != nil {
 					result.VirtualAccount = &DOKUVirtualAccount{Bank: "BCA", Number: *pay.AccountNumberSnapshot, InvoiceNumber: *attempt.ProviderInvoiceNumber}
 				}
@@ -377,10 +382,12 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 				}
 			} else if checkout, cerr := s.CreateDOKUCheckout(ctx, o, pay); cerr == nil {
 				result.CheckoutURL = checkout.PaymentURL
+				result.InvoiceNumber = checkout.InvoiceNumber
 			} else {
 				return nil, cerr
 			}
 		}
+		result.CustomerEmailQueued = s.enqueueOrderEmails(ctx, st, o, pay, result.TrackingToken, result.CheckoutURL, result.InvoiceNumber)
 		return result, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -703,8 +710,6 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 	}
 	pay, _ := s.GetLatestPayment(ctx, st.ID, orderID)
 
-	s.enqueueOrderEmails(ctx, st, order, pay, rawToken)
-
 	result := &SubmitResult{
 		Order: order, Payment: pay, TrackingToken: rawToken, TrackingURL: order.TrackingURL,
 	}
@@ -720,8 +725,10 @@ func (s *Service) SubmitCheckout(ctx context.Context, slug string, in CheckoutSu
 				return nil, err
 			}
 			result.CheckoutURL = checkout.PaymentURL
+			result.InvoiceNumber = checkout.InvoiceNumber
 		}
 	}
+	result.CustomerEmailQueued = s.enqueueOrderEmails(ctx, st, order, pay, rawToken, result.CheckoutURL, result.InvoiceNumber)
 	return result, nil
 }
 
@@ -771,10 +778,11 @@ func nextOrderNumberTx(ctx context.Context, tx pgx.Tx, storeID uuid.UUID) (strin
 	return fmt.Sprintf("PK-%s-%04d", day, n), nil
 }
 
-func (s *Service) enqueueOrderEmails(ctx context.Context, st *publicStoreMeta, order *Order, pay *Payment, trackingToken string) {
+func (s *Service) enqueueOrderEmails(ctx context.Context, st *publicStoreMeta, order *Order, pay *Payment, trackingToken, checkoutURL, invoiceNumber string) bool {
 	if s.Email == nil || s.Cfg == nil {
-		return
+		return false
 	}
+	customerQueued := false
 	trackURL := ""
 	if s.URLs != nil {
 		trackURL = s.URLs.Tracking(trackingToken)
@@ -790,12 +798,17 @@ func (s *Service) enqueueOrderEmails(ctx context.Context, st *publicStoreMeta, o
 		custSubject, custHTML, custText := email.OrderConfirmationContent(
 			st.Name, order.OrderNumber, money.FormatIDR(order.TotalIDR), trackURL,
 		)
-		_ = s.Email.Enqueue(ctx, email.Message{
+		if checkoutURL != "" {
+			custSubject, custHTML, custText = email.DOKUCheckoutInvoiceContent(st.Name, order.OrderNumber, invoiceNumber, money.FormatIDR(order.TotalIDR), checkoutURL, trackURL)
+		}
+		if err := s.Email.Enqueue(ctx, email.Message{
 			TemplateKey: "order_confirmation_customer", To: order.CustomerEmail,
 			From: from, FromName: fromName, ReplyTo: s.Cfg.EmailReplyTo,
 			Subject: custSubject, HTML: custHTML, Text: custText,
 			IdempotencyKey: "email:order_confirm:" + order.ID.String(),
-		})
+		}); err == nil {
+			customerQueued = true
+		}
 	}
 
 	if st.OwnerEmail != "" {
@@ -824,4 +837,5 @@ func (s *Service) enqueueOrderEmails(ctx context.Context, st *publicStoreMeta, o
 	}
 	s.notifyNewOrderInApp(ctx, st.ID, order)
 	_ = pay
+	return customerQueued
 }

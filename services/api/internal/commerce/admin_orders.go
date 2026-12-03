@@ -753,6 +753,7 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 	}
 	pay, _ := s.GetLatestPayment(ctx, storeID, orderID)
 
+	var emailStore *publicStoreMeta
 	if !in.SkipEmails {
 		st := &publicStoreMeta{ID: storeID, Currency: currency}
 		_ = s.DB.QueryRow(ctx, `
@@ -762,18 +763,23 @@ func (s *Service) CreateAdminOrder(ctx context.Context, storeID, actorID uuid.UU
 			LEFT JOIN users u ON u.id=sm.user_id
 			WHERE s.id=$1
 		`, storeID).Scan(&st.Name, &st.Slug, &st.OwnerEmail, &st.OwnerName)
-		s.enqueueOrderEmails(ctx, st, order, pay, rawToken)
+		emailStore = st
 	}
 
 	result := &AdminCreateResult{
 		Order: order, Payment: pay, TrackingToken: rawToken, TrackingURL: order.TrackingURL,
 	}
+	invoiceNumber := ""
 	if pay != nil && pay.MethodType == MethodTypeDOKUCheckout {
 		checkout, err := s.CreateDOKUCheckout(ctx, order, pay)
 		if err != nil {
 			return nil, err
 		}
 		result.CheckoutURL = checkout.PaymentURL
+		invoiceNumber = checkout.InvoiceNumber
+	}
+	if emailStore != nil {
+		s.enqueueOrderEmails(ctx, emailStore, order, pay, rawToken, result.CheckoutURL, invoiceNumber)
 	}
 	return result, nil
 }
